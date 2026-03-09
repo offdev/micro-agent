@@ -1,0 +1,101 @@
+# tools — Built-in Tool Implementations
+
+**Package path:** `offdev/micro-agent-go/internal/tools`  
+**Last updated:** 2026-03-09  
+**Milestone:** 1 (Foundation)
+
+---
+
+## Overview
+
+The `tools` package provides the built-in `core.Tool` implementations for filesystem access and
+shell execution. All tools satisfy the `core.Tool` interface and are safe for concurrent use.
+
+---
+
+## Filesystem Tools
+
+### read_file
+
+Reads and returns the full contents of a file.
+
+```json
+{ "path": "/path/to/file" }
+```
+
+Returns the file contents as a string. Errors on missing file or permission denied.
+
+### write_file
+
+Writes content to a file, creating the file and any missing parent directories.
+
+```json
+{ "path": "/path/to/file", "content": "file contents" }
+```
+
+Returns `"wrote N bytes to /path/to/file"` on success.
+
+### edit_file
+
+Replaces the **first occurrence** of `old_text` with `new_text` in an existing file.
+
+```json
+{ "path": "/path/to/file", "old_text": "before", "new_text": "after" }
+```
+
+Errors if `old_text` is not found in the file. Does not create new files.
+
+### list_dir
+
+Lists the entries of a directory, showing file sizes.
+
+```json
+{ "path": "/path/to/dir" }
+```
+
+Returns one entry per line: `name/` for directories, `name  (N bytes)` for files.
+
+---
+
+## Shell Tool
+
+### shell_exec
+
+Executes a shell command via `sh -c` and returns combined stdout + stderr.
+
+```json
+{ "command": "ls -la", "timeout": 10 }
+```
+
+**Disabled by default** (PRD §16). Construct with `NewShellExec(true)` to enable. When
+disabled, returns an error without executing anything.
+
+**Timeout:** Defaults to 30 seconds. The `timeout` parameter caps to the minimum of the
+requested value and the tool's `maxTimeout`. Use `WithMaxTimeout` to change the maximum.
+
+**Approval gate:** The shell tool does not implement its own approval UI. Use a
+`BeforeToolExecution` callback to implement human-in-the-loop approval.
+
+```go
+tools.NewShellExec(false)                    // disabled (default for production)
+tools.NewShellExec(true)                     // enabled
+tools.NewShellExec(true).WithMaxTimeout(60*time.Second)
+```
+
+---
+
+## Registering Tools
+
+Pass tools as a `[]core.Tool` slice to `core.Agent.Tools`:
+
+```go
+agent := &core.Agent{
+    Tools: []core.Tool{
+        tools.NewReadFile(),
+        tools.NewWriteFile(),
+        tools.NewEditFile(),
+        tools.NewListDir(),
+        tools.NewShellExec(false),
+    },
+}
+```

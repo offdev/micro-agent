@@ -1,0 +1,83 @@
+# provider/llamacpp — llama-server HTTP Provider
+
+**Package path:** `offdev/micro-agent-go/internal/provider/llamacpp`  
+**Last updated:** 2026-03-09  
+**Milestone:** 1 (Foundation)
+
+---
+
+## Overview
+
+`llamacpp.Provider` implements `core.LLMProvider` by speaking to a running `llama-server`
+process over HTTP. It uses the OpenAI-compatible REST API exposed by llama-server. No CGo,
+no embedding of llama.cpp, no API key required.
+
+Default target: `llama-server` running on `localhost:8080`, GPU-accelerated on an RTX 4090.
+
+---
+
+## Usage
+
+```go
+provider := llamacpp.New("")  // uses http://localhost:8080
+provider := llamacpp.New("http://localhost:8080")
+
+// Synchronous completion
+resp, err := provider.Complete(ctx, &core.CompletionRequest{
+    Model:       "default",
+    Messages:    conv.Messages,
+    Tools:       toolDefs,
+    MaxTokens:   8192,
+    Temperature: 0.7,
+})
+
+// Streaming
+ch, err := provider.Stream(ctx, req)
+for delta := range ch {
+    if delta.Done { break }
+    fmt.Print(delta.Content)
+}
+
+// Embeddings (not part of core.LLMProvider interface)
+vec, err := provider.Embed(ctx, "some text to embed")
+```
+
+---
+
+## Wire Format
+
+Requests are sent as JSON to `/v1/chat/completions` (OpenAI-compatible format).
+
+| core type | wire field |
+|-----------|-----------|
+| `Message{Role: RoleAssistant, ToolCalls: [...]}` | `"content": null, "tool_calls": [...]` |
+| `Message{Role: RoleTool, ...}` | `"role": "tool", "tool_call_id": "..."` |
+| `ToolDef.Parameters` | `function.parameters` (passed through verbatim) |
+
+**Content nullability:** Assistant messages with only tool calls send `"content": null`.
+Messages with text content send `"content": "<text>"`.
+
+---
+
+## Embed
+
+`Provider.Embed` calls `POST /v1/embeddings` and returns the first embedding vector. This
+method is outside the `core.LLMProvider` interface and is wired into `memory.SQLiteStore`
+as the `EmbedFunc` for semantic vector search.
+
+---
+
+## HTTP Client
+
+The `http.Client` has **no timeout** by default. LLM inference duration is unbounded; callers
+must use context cancellation to control per-request timeouts. The client is shared across all
+calls (connection pooling via `net/http` default transport).
+
+---
+
+## Error Handling
+
+- Non-200 HTTP responses return `fmt.Errorf("llamacpp: http status %d", ...)`.
+- JSON decode failures return wrapped errors.
+- Streaming goroutine errors are silently dropped (malformed SSE chunks are skipped); the channel
+  is always closed cleanly.
