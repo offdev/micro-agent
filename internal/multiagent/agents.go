@@ -1,0 +1,91 @@
+package multiagent
+
+import (
+	"offdev/micro-agent-go/internal/core"
+	"offdev/micro-agent-go/internal/tools"
+)
+
+// NewCodeAgent returns a sub-agent specialised for code generation, review, and testing.
+// It has access to the filesystem tools and run_tests.
+func NewCodeAgent(model core.ModelConfig) *core.Agent {
+	return &core.Agent{
+		ID: "code",
+		Instructions: "You are an expert software engineer. You write correct, efficient, idiomatic code. " +
+			"Read files before modifying them. Run tests after making changes. " +
+			"Be precise: change only what is necessary, preserve existing structure unless explicitly asked to refactor.",
+		Model: model,
+		Tools: []core.Tool{
+			tools.NewReadFile(),
+			tools.NewWriteFile(),
+			tools.NewEditFile(),
+			tools.NewListDir(),
+			tools.NewRunTests(),
+		},
+	}
+}
+
+// NewShellAgent returns a sub-agent specialised for shell command execution and system tasks.
+// Shell execution is always enabled; the caller is responsible for sandboxing.
+func NewShellAgent(model core.ModelConfig) *core.Agent {
+	return &core.Agent{
+		ID: "shell",
+		Instructions: "You are a shell expert. Execute commands to accomplish system-level tasks. " +
+			"Prefer targeted commands over broad ones. Always check command output before proceeding. " +
+			"Never run destructive commands (rm -rf, drop table, etc.) without explicit confirmation in the task description.",
+		Model: model,
+		Tools: []core.Tool{
+			tools.NewShellExec(true),
+			tools.NewReadFile(),
+			tools.NewListDir(),
+		},
+	}
+}
+
+// NewResearchAgent returns a sub-agent specialised for web research.
+// searchBackend must be non-nil; use tools.NewBraveBackend or tools.NewSerpAPIBackend.
+func NewResearchAgent(model core.ModelConfig, searchBackend tools.SearchBackend) *core.Agent {
+	return &core.Agent{
+		ID: "research",
+		Instructions: "You are a research assistant. Use web_search to find relevant sources, " +
+			"then web_fetch to read them in depth. Synthesise findings into concise, factual answers. " +
+			"Always cite sources. Prefer primary sources over aggregators.",
+		Model: model,
+		Tools: []core.Tool{
+			tools.NewWebSearch(searchBackend),
+			tools.NewWebFetch(),
+		},
+	}
+}
+
+// NewWriteAgent returns a sub-agent specialised for long-form writing and editing.
+func NewWriteAgent(model core.ModelConfig) *core.Agent {
+	return &core.Agent{
+		ID: "write",
+		Instructions: "You are an expert writer and editor. Produce clear, well-structured prose. " +
+			"Match the tone and style of existing content when editing. " +
+			"Read the target file before writing or editing to understand context.",
+		Model: model,
+		Tools: []core.Tool{
+			tools.NewReadFile(),
+			tools.NewWriteFile(),
+			tools.NewEditFile(),
+		},
+	}
+}
+
+// NewDataAgent returns a sub-agent specialised for data analysis and transformation.
+// Shell execution is always enabled to allow scripting pipelines.
+func NewDataAgent(model core.ModelConfig) *core.Agent {
+	return &core.Agent{
+		ID: "data",
+		Instructions: "You are a data analysis expert. Process, transform, and analyse structured and " +
+			"unstructured data. Use shell commands for heavy lifting (awk, jq, python, etc.). " +
+			"Return findings as concise summaries with key numbers highlighted.",
+		Model: model,
+		Tools: []core.Tool{
+			tools.NewReadFile(),
+			tools.NewWriteFile(),
+			tools.NewShellExec(true),
+		},
+	}
+}

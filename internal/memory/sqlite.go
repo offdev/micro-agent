@@ -78,13 +78,12 @@ CREATE INDEX IF NOT EXISTS memories_ts ON memories(ts);
 
 // Save stores or updates a memory entry. If embed is configured and value.Embedding is nil,
 // the embedding is generated automatically from value.Content.
+// When the embed call fails the entry is saved without a vector; text search remains functional.
 func (s *SQLiteStore) Save(ctx context.Context, key string, value core.Memory) error {
 	if s.embed != nil && len(value.Embedding) == 0 {
-		vec, err := s.embed(ctx, value.Content)
-		if err != nil {
-			return fmt.Errorf("memory: embed: %w", err)
+		if vec, err := s.embed(ctx, value.Content); err == nil {
+			value.Embedding = vec
 		}
-		value.Embedding = vec
 	}
 
 	tagsJSON, err := json.Marshal(value.Tags)
@@ -166,10 +165,11 @@ func (s *SQLiteStore) Delete(ctx context.Context, key string) error {
 
 // vectorSearch generates a query embedding and returns top-K by cosine similarity.
 // O(n) — loads all rows with non-null embeddings into memory.
+// Falls back to textSearch when the embed call fails (e.g. model does not support embeddings).
 func (s *SQLiteStore) vectorSearch(ctx context.Context, query string, topK int) ([]core.Memory, error) {
 	queryVec, err := s.embed(ctx, query)
 	if err != nil {
-		return nil, fmt.Errorf("memory: embed query: %w", err)
+		return s.textSearch(ctx, query, topK)
 	}
 
 	const q = `SELECT key, content, embedding, tags, ts, agent_id FROM memories WHERE embedding IS NOT NULL`

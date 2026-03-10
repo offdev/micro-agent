@@ -89,6 +89,13 @@ func (a *Agent) Run(ctx context.Context, conv *Conversation) (*Conversation, err
 			return nil, err
 		}
 
+		// Reject empty responses before mutating the conversation; appending
+		// an empty assistant message would poison subsequent turns in the same
+		// session (Silent Failure Is Forbidden).
+		if resp.Content == "" && len(resp.ToolCalls) == 0 {
+			return nil, fmt.Errorf("agent %s: empty response", a.ID)
+		}
+
 		conv.Append(Message{
 			Role:      RoleAssistant,
 			Content:   resp.Content,
