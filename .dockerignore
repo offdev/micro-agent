@@ -1,0 +1,11 @@
+# Reduce build context; exclude version control and non-build files
+.git
+.gitignore
+*.md
+!examples/*.md
+/docs
+/tasks
+.env
+.env.*
+*.test
+coverage.*

@@ -57,7 +57,10 @@ func (lc *LogCallback) BeforeLLMCall(ctx context.Context, messages []Message) ([
 			"messages_trace", serializeMessages(messages),
 		)
 	} else if lc.verbosity >= 2 {
-		lc.log.DebugContext(ctx, "llm call", "messages", len(messages))
+		lc.log.DebugContext(ctx, "llm call",
+			"messages", len(messages),
+			"messages_trace", serializeMessages(messages),
+		)
 	} else {
 		lc.log.InfoContext(ctx, "llm call", "messages", len(messages))
 	}

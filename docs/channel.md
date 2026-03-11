@@ -152,7 +152,7 @@ after a process restart.
 
 **Send / Stream:** Both are no-ops; the cron channel has no human recipient.
 
-**Environment variables (resolved by `internal/config`, used when building channels in `internal/app`):**
+**Configuration:** Channel-related options are resolved by `internal/config` (nested JSON + env; see `docs/config.md`). Environment variables override file values. Used when building channels in `internal/app`:
 
 | Variable | Description |
 |---|---|

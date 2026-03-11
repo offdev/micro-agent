@@ -1,15 +1,33 @@
 {
-  "llama_url": "http://localhost:8080",
-  "agent_model": "default",
-  "agent_max_tokens": 8192,
-  "shell_exec": false,
-  "workdir": "~/.micro-agent/workdir",
-  "memory_db": "~/.micro-agent/mem.db",
-  "brave_api_key": "",
-  "log_file": "~/.micro-agent/ua.log",
-  "telegram_bot_token": "",
-  "telegram_chat_id": 0,
-  "cron_enabled": false,
-  "heartbeat_file": "HEARTBEAT.md",
-  "cron_interval": "1m"
+  "default": {
+    "provider": "llamacpp",
+    "model": "default",
+    "base_url": "http://localhost:8080",
+    "max_tokens": 8192,
+    "max_messages": 0,
+    "compaction_strategy": "truncate",
+    "compaction_threshold": 0,
+    "workdir": "~/.micro-agent/workdir",
+    "log_file": "~/.micro-agent/ua.log",
+    "shell_exec": false
+  },
+  "llamacpp": {
+    "host": "127.0.0.1",
+    "port": 8080
+  },
+  "memory": {
+    "backend": "sqlite",
+    "path": "~/.micro-agent/mem.db"
+  },
+  "channels": {
+    "telegram": { "token": "", "chat_id": 0 },
+    "cron": {
+      "enabled": false,
+      "interval": "1m",
+      "heartbeat_file": "HEARTBEAT.md"
+    }
+  },
+  "tools": {
+    "brave_api_key": ""
+  }
 }

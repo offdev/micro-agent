@@ -215,15 +215,7 @@ At `-vvv` the handler also records source file and line number.
 
 ### Config File
 
-Configuration is loaded by `internal/config.Load()` (JSON file + environment; env overrides file). Default file: `~/.micro-agent/config.json`. Override the path with `UA_CONFIG`. `cmd/ua` calls `config.Load()` before invoking `internal/app.Run`.
-
-```json
-{
-  "log_file": "/home/user/.micro-agent/ua.log"
-}
-```
-
-The `LOG_FILE` env var always takes precedence over the config file value. If no log file is set, output goes to stderr.
+Configuration is loaded by `internal/config.Load()` from a **nested JSON** file and environment (env overrides file). Default file: `~/.micro-agent/config.json`. Override with `UA_CONFIG`. See `docs/config.md` for the full schema and `examples/config.json` for an example. `LOG_FILE` (or `default.log_file` in the file) controls the log path; if unset, output goes to stderr.
 
 ### LogCallback (`internal/core/log_callback.go`)
 

@@ -12,23 +12,9 @@
 //	-vv   debug-level: intermediate detail with truncated content and params
 //	-vvv  trace-level: full content, params, and result payloads
 //
-// Configuration file (JSON, default: ~/.micro-agent/config.json):
-//
-//	{
-//	  "llama_url":             "http://localhost:8080",
-//	  "agent_model":           "default",
-//	  "agent_max_tokens":      8192,
-//	  "shell_exec":            false,
-//	  "workdir":               "$HOME/.micro-agent/workdir",
-//	  "memory_db":             "$HOME/.micro-agent/mem.db",
-//	  "brave_api_key":         "",
-//	  "log_file":              "$HOME/.micro-agent/ua.log",
-//	  "telegram_bot_token":    "",
-//	  "telegram_chat_id":      0,
-//	  "cron_enabled":          false,
-//	  "heartbeat_file":        "HEARTBEAT.md",
-//	  "cron_interval":         "1m"
-//	}
+// Configuration file: nested JSON at $UA_CONFIG or ~/.micro-agent/config.json.
+// See examples/config.json for the full schema (default, llamacpp, memory, channels, tools).
+// Missing or invalid file falls back to defaults; env vars override file values.
 //
 // Override config file path via UA_CONFIG env var.
 // Environment variables always take precedence over config file values:

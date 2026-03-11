@@ -1,0 +1,28 @@
+# Agent only. llama-server is not managed here; it must be running separately
+# (e.g. on the host). Set LLAMA_URL so the agent can reach it:
+#   LLAMA_URL=http://host.docker.internal:8080  (llama-server on host)
+#   LLAMA_URL=http://localhost:8080             (llama-server in another container on same network)
+#
+# From repo root: docker compose up -d
+# Build context is repo root (.) so COPY in Dockerfile sees go.mod and full tree.
+#
+# Process runs as non-root user `app`; $HOME is /home/app. Host ~/.micro-agent
+# is mounted at /home/app/.micro-agent (writeable). config.json and SYSTEM.md
+# are mounted read-only; ensure they exist on the host. mkdir -p ~/.micro-agent
+services:
+  ua:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    image: micro-agent-ua:latest
+    environment:
+      - LLAMA_URL=http://localhost:8080
+      - WORKDIR=/home/app/.micro-agent/workdir
+      - MEMORY_DB=/home/app/.micro-agent/mem.db
+    volumes:
+      - ${HOME}/.micro-agent:/home/app/.micro-agent
+      - ${HOME}/.micro-agent/config.json:/home/app/.micro-agent/config.json:ro
+      - ${HOME}/.micro-agent/SYSTEM.md:/home/app/.micro-agent/SYSTEM.md:ro
+    stdin_open: true
+    tty: true
+    network_mode: host

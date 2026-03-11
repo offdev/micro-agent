@@ -43,13 +43,12 @@ system message (first message with `Role == RoleSystem`) is always preserved.
   lives under `examples/workdir/`.
 
 **Context compaction:** Higher-level context compaction (truncate vs. summarize) is configured
-via `internal/config` and used by `internal/app`:
+via `internal/config` (nested JSON + env). See `docs/config.md`. Resolved values used by `internal/app`:
 
-- `AGENT_MAX_MESSAGES` (env): maximum messages per session; `0` = unlimited. This value is passed
-  into `NewSessionStore` to bound `SessionStore` growth via sliding window.
-- `COMPACTION_STRATEGY` (env): `"truncate"` (default) or `"summarize"`.
-- `COMPACTION_THRESHOLD` (env): approximate token threshold for summarization. When unset or `<= 0`,
-  the runtime uses `0.75 * AGENT_MAX_TOKENS` as the threshold.
+- `AGENT_MAX_MESSAGES` (env or `default.max_messages`): maximum messages per session; `0` = unlimited.
+- `COMPACTION_STRATEGY` (env or `default.compaction_strategy`): `"truncate"` (default) or `"summarize"`.
+- `COMPACTION_THRESHOLD` (env or `default.compaction_threshold`): token threshold; when unset or `<= 0`,
+  the runtime uses `0.75 * AGENT_MAX_TOKENS`.
 
 For the `"summarize"` strategy, the runtime:
 

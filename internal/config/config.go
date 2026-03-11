@@ -1,9 +1,11 @@
 // Package config loads application configuration from a JSON file and environment variables.
 // Env vars take precedence over file values. File path is $UA_CONFIG or ~/.micro-agent/config.json.
+// Config file uses a nested schema; see docs/config.md and examples/config.json.
 package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -31,24 +33,56 @@ type Config struct {
 	CronInterval        time.Duration
 }
 
-// fileConfig holds values decoded from the JSON config file.
+// fileConfig holds the nested JSON config file structure.
 type fileConfig struct {
-	LlamaURL            string `json:"llama_url"`
-	Model               string `json:"agent_model"`
-	MaxTokens           *int   `json:"agent_max_tokens"`
-	MaxMessages         *int   `json:"agent_max_messages"`
+	Default   *defaultSection   `json:"default"`
+	LlamaCpp  *llamacppSection  `json:"llamacpp"`
+	Memory    *memorySection    `json:"memory"`
+	Channels  *channelsSection  `json:"channels"`
+	Tools     *toolsSection     `json:"tools"`
+}
+
+type defaultSection struct {
+	Provider            string `json:"provider"`
+	Model               string `json:"model"`
+	BaseURL             string `json:"base_url"`
+	MaxTokens           *int   `json:"max_tokens"`
+	MaxMessages         *int   `json:"max_messages"`
 	CompactionStrategy  string `json:"compaction_strategy"`
 	CompactionThreshold *int   `json:"compaction_threshold"`
-	ShellExec           *bool  `json:"shell_exec"`
 	Workdir             string `json:"workdir"`
-	MemoryDB            string `json:"memory_db"`
-	BraveAPIKey         string `json:"brave_api_key"`
 	LogFile             string `json:"log_file"`
-	TelegramToken       string `json:"telegram_bot_token"`
-	TelegramChatID      int64  `json:"telegram_chat_id"`
-	CronEnabled         *bool  `json:"cron_enabled"`
-	HeartbeatFile       string `json:"heartbeat_file"`
-	CronInterval        string `json:"cron_interval"`
+	ShellExec           *bool  `json:"shell_exec"`
+}
+
+type llamacppSection struct {
+	Host string `json:"host"`
+	Port int    `json:"port"`
+}
+
+type memorySection struct {
+	Backend string `json:"backend"`
+	Path    string `json:"path"`
+}
+
+type channelsSection struct {
+	Telegram *telegramSection `json:"telegram"`
+	Cron     *cronSection     `json:"cron"`
+}
+
+type telegramSection struct {
+	Token  string `json:"token"`
+	ChatID int64  `json:"chat_id"`
+}
+
+type cronSection struct {
+	Enabled       *bool  `json:"enabled"`
+	Interval      string `json:"interval"`
+	HeartbeatFile string `json:"heartbeat_file"`
+}
+
+type toolsSection struct {
+	BraveAPIKey string `json:"brave_api_key"`
 }
 
 // Load reads the config file (if present) and overlays environment variables.
@@ -60,37 +94,96 @@ func Load() Config {
 		return resolve(fileConfig{})
 	}
 	var fc fileConfig
-	_ = json.Unmarshal(data, &fc)
+	if err := json.Unmarshal(data, &fc); err != nil {
+		return resolve(fileConfig{})
+	}
 	return resolve(fc)
 }
 
 func resolve(fc fileConfig) Config {
-	logFile := expandPath(envOr("LOG_FILE", strOr(fc.LogFile, "~/.micro-agent/ua.log")))
-	maxTokens := envInt("AGENT_MAX_TOKENS", intPtrOr(fc.MaxTokens, 8192))
-	maxMessages := envInt("AGENT_MAX_MESSAGES", intPtrOr(fc.MaxMessages, 0))
-	compactionStrategy := envOr("COMPACTION_STRATEGY", strOr(fc.CompactionStrategy, "truncate"))
-	compactionThreshold := envInt("COMPACTION_THRESHOLD", intPtrOr(fc.CompactionThreshold, 0))
+	def := fc.Default
+	if def == nil {
+		def = &defaultSection{}
+	}
+
+	baseURL := envOr("LLAMA_URL", def.BaseURL)
+	if baseURL == "" && fc.LlamaCpp != nil {
+		host := fc.LlamaCpp.Host
+		if host == "" {
+			host = "127.0.0.1"
+		}
+		port := fc.LlamaCpp.Port
+		if port == 0 {
+			port = 8080
+		}
+		baseURL = fmt.Sprintf("http://%s:%d", host, port)
+	}
+	baseURL = strOr(baseURL, "http://localhost:8080")
+
+	memPath := "~/.micro-agent/mem.db"
+	if fc.Memory != nil && fc.Memory.Path != "" {
+		memPath = fc.Memory.Path
+	}
+
+	logFile := expandPath(envOr("LOG_FILE", strOr(def.LogFile, "~/.micro-agent/ua.log")))
+	maxTokens := envInt("AGENT_MAX_TOKENS", intPtrOr(def.MaxTokens, 8192))
+	maxMessages := envInt("AGENT_MAX_MESSAGES", intPtrOr(def.MaxMessages, 0))
+	compactionStrategy := envOr("COMPACTION_STRATEGY", strOr(def.CompactionStrategy, "truncate"))
+	compactionThreshold := envInt("COMPACTION_THRESHOLD", intPtrOr(def.CompactionThreshold, 0))
 	if compactionThreshold <= 0 {
 		compactionThreshold = int(0.75 * float64(maxTokens))
 	}
 
+	workdir := expandPath(envOr("WORKDIR", strOr(def.Workdir, "~/.micro-agent/workdir")))
+	memoryDB := expandPath(envOr("MEMORY_DB", memPath))
+
+	braveAPIKey := ""
+	if fc.Tools != nil {
+		braveAPIKey = fc.Tools.BraveAPIKey
+	}
+	braveAPIKey = envOr("BRAVE_API_KEY", braveAPIKey)
+
+	model := envOr("AGENT_MODEL", strOr(def.Model, "default"))
+	shellExec := envBool("SHELL_EXEC", boolPtrOr(def.ShellExec, false))
+
+	var telegramToken string
+	var telegramChatID int64
+	if fc.Channels != nil && fc.Channels.Telegram != nil {
+		telegramToken = fc.Channels.Telegram.Token
+		telegramChatID = fc.Channels.Telegram.ChatID
+	}
+	telegramToken = envOr("TELEGRAM_BOT_TOKEN", telegramToken)
+	telegramChatID = envInt64("TELEGRAM_CHAT_ID", telegramChatID)
+
+	cronEnabled := false
+	heartbeatFile := "HEARTBEAT.md"
+	cronInterval := "1m"
+	if fc.Channels != nil && fc.Channels.Cron != nil {
+		cronEnabled = boolPtrOr(fc.Channels.Cron.Enabled, false)
+		heartbeatFile = strOr(fc.Channels.Cron.HeartbeatFile, heartbeatFile)
+		cronInterval = strOr(fc.Channels.Cron.Interval, cronInterval)
+	}
+	cronEnabled = envBool("CRON_ENABLED", cronEnabled)
+	heartbeatFile = envOr("HEARTBEAT_FILE", heartbeatFile)
+	cronIntervalParsed := parseDuration(envOr("CRON_INTERVAL", cronInterval), time.Minute)
+
 	return Config{
-		LlamaURL:            envOr("LLAMA_URL", strOr(fc.LlamaURL, "http://localhost:8080")),
-		Model:               envOr("AGENT_MODEL", strOr(fc.Model, "default")),
-		MaxTokens:            maxTokens,
-		MaxMessages:          maxMessages,
-		CompactionStrategy:   compactionStrategy,
-		CompactionThreshold:  compactionThreshold,
-		ShellExec:            envBool("SHELL_EXEC", boolPtrOr(fc.ShellExec, false)),
-		Workdir:              expandPath(envOr("WORKDIR", strOr(fc.Workdir, "~/.micro-agent/workdir"))),
-		MemoryDB:             expandPath(envOr("MEMORY_DB", strOr(fc.MemoryDB, "~/.micro-agent/mem.db"))),
-		BraveAPIKey:          envOr("BRAVE_API_KEY", fc.BraveAPIKey),
-		LogFile:              logFile,
-		TelegramToken:        envOr("TELEGRAM_BOT_TOKEN", fc.TelegramToken),
-		TelegramChatID:       envInt64("TELEGRAM_CHAT_ID", fc.TelegramChatID),
-		CronEnabled:          envBool("CRON_ENABLED", boolPtrOr(fc.CronEnabled, false)),
-		HeartbeatFile:        envOr("HEARTBEAT_FILE", strOr(fc.HeartbeatFile, "HEARTBEAT.md")),
-		CronInterval:         parseDuration(envOr("CRON_INTERVAL", fc.CronInterval), time.Minute),
+		LlamaURL:            baseURL,
+		Model:               model,
+		MaxTokens:           maxTokens,
+		MaxMessages:         maxMessages,
+		CompactionStrategy:  compactionStrategy,
+		CompactionThreshold: compactionThreshold,
+		ShellExec:           shellExec,
+		Workdir:             workdir,
+		MemoryDB:            memoryDB,
+		BraveAPIKey:         braveAPIKey,
+		LogFile:             logFile,
+		TelegramToken:       telegramToken,
+		TelegramChatID:      telegramChatID,
+		CronEnabled:         cronEnabled,
+		HeartbeatFile:       heartbeatFile,
+		CronInterval:        cronIntervalParsed,
 	}
 }
 
