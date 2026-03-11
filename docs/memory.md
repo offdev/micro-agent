@@ -35,7 +35,7 @@ store.Delete("chat-session-1")
 system message (first message with `Role == RoleSystem`) is always preserved.
 
 **Context compaction:** Higher-level context compaction (truncate vs. summarize) is configured
-in `cmd/ua`:
+via `internal/config` and used by `internal/app`:
 
 - `AGENT_MAX_MESSAGES` (env): maximum messages per session; `0` = unlimited. This value is passed
   into `NewSessionStore` to bound `SessionStore` growth via sliding window.
@@ -79,6 +79,8 @@ store, err := memory.NewSQLiteStore(
     provider.Embed,  // nil = text search only
 )
 ```
+
+The application uses `memory.OpenStore(path, embed)` to create the parent directory (if needed) and then open the store; use `OpenStore` when the path may not yet exist.
 
 Pass `nil` as the `EmbedFunc` to operate without vector search. In that mode, `Search` falls
 back to SQLite `LIKE` substring matching ordered by recency.

@@ -152,7 +152,7 @@ after a process restart.
 
 **Send / Stream:** Both are no-ops; the cron channel has no human recipient.
 
-**Environment variables (read by `cmd/ua`):**
+**Environment variables (resolved by `internal/config`, used when building channels in `internal/app`):**
 
 | Variable | Description |
 |---|---|
@@ -165,7 +165,9 @@ content is used as the tick message. Otherwise a built-in fallback prompt is use
 
 ---
 
-## Runtime Modes (`cmd/ua`)
+## Runtime Modes
+
+Mode is determined in `cmd/ua` (parseMode) and passed to `internal/app.Run`. Interactive vs daemon controls whether the CLI channel is started and where log output goes.
 
 ### Interactive (default when stdin is a TTY, or `--interactive`)
 
@@ -179,7 +181,7 @@ simultaneously via `io.MultiWriter`. Designed for systemd or container deploymen
 
 ### Concurrency Model
 
-Each channel runs its own `Receive` goroutine. Messages are forwarded to a shared
+Each channel runs its own `Receive` goroutine in `internal/app`. Messages are forwarded to a shared
 `chan inboundEnvelope` (buffered at `workerPoolSize * 2`). A semaphore limits concurrent
 agent invocations to `workerPoolSize = 8`. Context cancellation propagates into all goroutines
 for clean shutdown on `SIGINT`/`SIGTERM`.

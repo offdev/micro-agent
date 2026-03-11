@@ -215,7 +215,7 @@ At `-vvv` the handler also records source file and line number.
 
 ### Config File
 
-`ua` reads a JSON config file for persistent settings. Default location: `~/.micro-agent/config.json`. Override the path with `UA_CONFIG`.
+Configuration is loaded by `internal/config.Load()` (JSON file + environment; env overrides file). Default file: `~/.micro-agent/config.json`. Override the path with `UA_CONFIG`. `cmd/ua` calls `config.Load()` before invoking `internal/app.Run`.
 
 ```json
 {
