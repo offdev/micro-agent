@@ -2,6 +2,9 @@ package app
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"offdev/micro-agent-go/internal/config"
 	"offdev/micro-agent-go/internal/core"
@@ -11,6 +14,24 @@ import (
 )
 
 const fallbackInstructions = "Your name is Mu. You are a smart general-purpose assistant."
+
+func loadSystemInstructions(cfg config.Config) string {
+	path := filepath.Join(filepath.Dir(cfg.Workdir), "SYSTEM.md")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func loadAgentsMD(cfg config.Config) string {
+	path := filepath.Join(cfg.Workdir, "AGENTS.md")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
 
 func buildSupervisor(
 	cfg config.Config,
@@ -29,8 +50,8 @@ func buildSupervisor(
 	supervisorTools := []core.Tool{
 		tools.NewReadFile(),
 		tools.NewListDir(),
-		tools.NewShellExec(cfg.ShellExec),
-		tools.NewWebFetch(),
+		//tools.NewShellExec(cfg.ShellExec),
+		//tools.NewWebFetch(),
 	}
 	if mem != nil {
 		supervisorTools = append(supervisorTools,
@@ -55,9 +76,17 @@ func buildSupervisor(
 		callbacks = core.CallbackChain{core.NewLogCallback(log, verbosity)}
 	}
 
+	instructions := fallbackInstructions
+	if s := loadSystemInstructions(cfg); s != "" {
+		instructions = s
+	}
+	if a := loadAgentsMD(cfg); a != "" {
+		instructions += "\n" + a
+	}
+
 	supervisorAgent := &core.Agent{
 		ID:           "ua",
-		Instructions: fallbackInstructions,
+		Instructions: instructions,
 		Model:        model,
 		Tools:        supervisorTools,
 		Memory:       mem,

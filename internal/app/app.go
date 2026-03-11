@@ -25,9 +25,18 @@ import (
 )
 
 const (
-	channelIDCLI   = "cli"
-	workerPoolSize = 8
+	channelIDCLI      = "cli"
+	workerPoolSize    = 8
+	compactionRecentN = 10
 )
+
+func estimateTokens(msgs []core.Message) int {
+	n := 0
+	for i := range msgs {
+		n += len(msgs[i].Content) / 4
+	}
+	return n
+}
 
 // Run starts the application: applies workdir, builds supervisor and channels,
 // then runs the multi-channel loop until ctx is cancelled.
@@ -55,7 +64,7 @@ func Run(
 
 	supervisor := buildSupervisor(cfg, provider, memDB, log, verbosity)
 
-	sessions := memory.NewSessionStore(0)
+	sessions := memory.NewSessionStore(cfg.MaxMessages)
 	tree := memory.NewConversationTree()
 	var channels []channel.Channel
 
@@ -104,7 +113,7 @@ func Run(
 	runCtx, cancel := context.WithCancel(sigCtx)
 	defer cancel()
 
-	return runMultiChannel(runCtx, cancel, channels, supervisor, sessions, tree)
+	return runMultiChannel(runCtx, cancel, cfg, channels, supervisor, sessions, tree)
 }
 
 type inboundEnvelope struct {
@@ -119,6 +128,7 @@ type inboundEnvelope struct {
 func runMultiChannel(
 	ctx context.Context,
 	cancel context.CancelFunc,
+	cfg config.Config,
 	channels []channel.Channel,
 	supervisor *multiagent.Supervisor,
 	sessions *memory.SessionStore,
@@ -149,7 +159,7 @@ func runMultiChannel(
 		sem <- struct{}{}
 		go func() {
 			defer func() { <-sem }()
-			processMessage(ctx, env, supervisor, sessions, tree)
+			processMessage(ctx, cfg, env, supervisor, sessions, tree)
 		}()
 	}
 	return nil
@@ -218,6 +228,7 @@ func runReceiver(
 
 func processMessage(
 	ctx context.Context,
+	cfg config.Config,
 	env inboundEnvelope,
 	supervisor *multiagent.Supervisor,
 	sessions *memory.SessionStore,
@@ -247,6 +258,12 @@ func processMessage(
 		return
 	}
 
+	if cfg.CompactionStrategy == "summarize" && estimateTokens(result.Messages) > cfg.CompactionThreshold {
+		if compacted := runSummarizeCompaction(ctx, supervisor, result); compacted != nil {
+			result = compacted
+		}
+	}
+
 	sessions.Put(env.sessionKey, result)
 
 	for i := len(result.Messages) - 1; i >= 0; i-- {
@@ -258,6 +275,44 @@ func processMessage(
 			break
 		}
 	}
+}
+
+func runSummarizeCompaction(ctx context.Context, supervisor *multiagent.Supervisor, result *core.Conversation) *core.Conversation {
+	msgs := result.Messages
+	if len(msgs) <= 1+compactionRecentN {
+		return nil
+	}
+	start := 1
+	end := len(msgs) - compactionRecentN
+	toSummarize := msgs[start:end]
+	synthetic := make([]core.Message, 0, len(toSummarize)+2)
+	if msgs[0].Role == core.RoleSystem {
+		synthetic = append(synthetic, msgs[0])
+	}
+	synthetic = append(synthetic, toSummarize...)
+	synthetic = append(synthetic, core.Message{Role: core.RoleUser, Content: "Summarize the above conversation concisely in a few sentences."})
+	syntheticConv := &core.Conversation{ID: result.ID, Messages: synthetic}
+	out, err := supervisor.Run(ctx, syntheticConv)
+	if err != nil {
+		return nil
+	}
+	var summaryContent string
+	for i := len(out.Messages) - 1; i >= 0; i-- {
+		if out.Messages[i].Role == core.RoleAssistant && out.Messages[i].Content != "" {
+			summaryContent = out.Messages[i].Content
+			break
+		}
+	}
+	if summaryContent == "" {
+		return nil
+	}
+	trimmed := make([]core.Message, 0, 1+1+compactionRecentN)
+	if msgs[0].Role == core.RoleSystem {
+		trimmed = append(trimmed, msgs[0])
+	}
+	trimmed = append(trimmed, core.Message{Role: core.RoleAssistant, Content: summaryContent})
+	trimmed = append(trimmed, msgs[len(msgs)-compactionRecentN:]...)
+	return &core.Conversation{ID: result.ID, Messages: trimmed}
 }
 
 func applyWorkdir(dir string) error {

@@ -34,6 +34,14 @@ store.Delete("chat-session-1")
 **Sliding window:** When `maxMsgs > 0`, `Put` trims the oldest messages beyond the limit. The
 system message (first message with `Role == RoleSystem`) is always preserved.
 
+**System prompt loading:** At startup, `internal/app` builds the supervisor's system prompt from:
+
+- `SYSTEM.md` — path is the parent of the configured workdir (e.g. `~/.micro-agent/SYSTEM.md`). If
+  present, its content **replaces** the default fallback instructions; if absent, the fallback is used.
+- `AGENTS.md` — path is the configured workdir (e.g. `~/.micro-agent/workdir/AGENTS.md`). If present,
+  its content is **appended** to the system prompt (after SYSTEM.md or fallback). Example content
+  lives under `examples/workdir/`.
+
 **Context compaction:** Higher-level context compaction (truncate vs. summarize) is configured
 via `internal/config` and used by `internal/app`:
 
