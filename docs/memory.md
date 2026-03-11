@@ -1,8 +1,8 @@
 # memory — Session and Long-Term Memory
 
 **Package path:** `offdev/micro-agent-go/internal/memory`  
-**Last updated:** 2026-03-09  
-**Milestone:** 1 (Foundation)
+**Last updated:** 2026-03-11  
+**Milestone:** 1 (Foundation), 4 (Context & Memory)
 
 ---
 
@@ -32,8 +32,24 @@ store.Delete("chat-session-1")
 ```
 
 **Sliding window:** When `maxMsgs > 0`, `Put` trims the oldest messages beyond the limit. The
-system message (first message with `Role == RoleSystem`) is always preserved. Context compaction
-(summarization) is a v0.4 feature.
+system message (first message with `Role == RoleSystem`) is always preserved.
+
+**Context compaction:** Higher-level context compaction (truncate vs. summarize) is configured
+in `cmd/ua`:
+
+- `AGENT_MAX_MESSAGES` (env): maximum messages per session; `0` = unlimited. This value is passed
+  into `NewSessionStore` to bound `SessionStore` growth via sliding window.
+- `COMPACTION_STRATEGY` (env): `"truncate"` (default) or `"summarize"`.
+- `COMPACTION_THRESHOLD` (env): approximate token threshold for summarization. When unset or `<= 0`,
+  the runtime uses `0.75 * AGENT_MAX_TOKENS` as the threshold.
+
+For the `"summarize"` strategy, the runtime:
+
+1. Estimates token count as `len(content) / 4` per message.
+2. When the estimate exceeds the threshold, preserves the system message and the most recent
+   `N` messages (currently `N = 10`).
+3. Summarizes the older middle slice into a single assistant message.
+4. Stores the compacted conversation back via `SessionStore.Put`.
 
 ---
 

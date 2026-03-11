@@ -2,8 +2,8 @@
 
 **Package path:** `offdev/micro-agent-go/internal/channel`, `offdev/micro-agent-go/internal/channel/cli`,
 `offdev/micro-agent-go/internal/channel/telegram`, `offdev/micro-agent-go/internal/channel/cron`  
-**Last updated:** 2026-03-10  
-**Milestone:** 1 (Foundation), 3 (Channels)
+**Last updated:** 2026-03-11  
+**Milestone:** 1 (Foundation), 3 (Channels), 4 (Context & Memory)
 
 ---
 
@@ -12,7 +12,7 @@
 A `Channel` is any input/output surface that can exchange messages with the agent runtime.
 Adding a new channel (Slack, Discord, gRPC) requires only implementing the `Channel` interface.
 
-All channels fan messages into a shared goroutine pool in `cmd/ua`. The `SessionRouter` prevents
+All channels fan messages into a shared goroutine pool in `internal/app`. The `SessionRouter` prevents
 cross-channel session collisions by prefixing session keys with the channel ID.
 
 ---
@@ -56,7 +56,7 @@ key := router.Key("telegram", "12345678") // "telegram:12345678"
 key := router.Key("cli", "cli")           // "cli:cli"
 ```
 
-The `runMultiChannel` loop in `cmd/ua` calls `router.Key(ch.ID(), msg.SessionID)` for every
+The `runMultiChannel` loop in `internal/app` calls `router.Key(ch.ID(), msg.SessionID)` for every
 inbound message before looking up or creating the conversation in the `SessionStore`.
 
 ---
@@ -78,11 +78,8 @@ ch.Stream(ctx, chunkChan)     // writes chunks to stdout as they arrive, flushes
 
 **Interrupt:** `^C` returns `context.Canceled` from `Receive`. `EOF` does the same.
 
-**Stream:** Writes each `string` chunk from the channel to stdout without buffering, followed by
+**Stream:** Writes each `string` chunk from the channel to stdout as they arrive, followed by
 a trailing newline when the chunks channel closes.
-
-**Fork command:** The CLI receive goroutine handles `/fork` inline, branching the conversation
-tree and updating the in-goroutine session ID without involving the worker pool.
 
 ---
 
@@ -200,4 +197,4 @@ func (c *MyChannel) Stream(ctx context.Context, chunks <-chan string) error     
 func (c *MyChannel) Close() error                                                  { /* ... */ }
 ```
 
-Register it in `cmd/ua/main.go`'s `run()` function alongside the existing channels.
+Register it in `internal/app/app.go`'s `Run()` alongside the existing channels.
