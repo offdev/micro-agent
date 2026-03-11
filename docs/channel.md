@@ -1,15 +1,19 @@
-# channel — Channel Interface and CLI Implementation
+# channel — Channel Interface, Implementations, and Session Routing
 
-**Package path:** `offdev/micro-agent-go/internal/channel`, `offdev/micro-agent-go/internal/channel/cli`  
-**Last updated:** 2026-03-09  
-**Milestone:** 1 (Foundation)
+**Package path:** `offdev/micro-agent-go/internal/channel`, `offdev/micro-agent-go/internal/channel/cli`,
+`offdev/micro-agent-go/internal/channel/telegram`, `offdev/micro-agent-go/internal/channel/cron`  
+**Last updated:** 2026-03-10  
+**Milestone:** 1 (Foundation), 3 (Channels)
 
 ---
 
 ## Overview
 
 A `Channel` is any input/output surface that can exchange messages with the agent runtime.
-Adding a new channel (Telegram, cron, Slack) requires only implementing the `Channel` interface.
+Adding a new channel (Slack, Discord, gRPC) requires only implementing the `Channel` interface.
+
+All channels fan messages into a shared goroutine pool in `cmd/ua`. The `SessionRouter` prevents
+cross-channel session collisions by prefixing session keys with the channel ID.
 
 ---
 
@@ -41,6 +45,22 @@ type OutboundMessage struct {
 
 ---
 
+## SessionRouter (`internal/channel`)
+
+`SessionRouter` maps `(channelID, sessionID)` pairs to compound session keys, preventing
+cross-channel session collisions when multiple channels share a single `SessionStore`.
+
+```go
+router := &channel.SessionRouter{}
+key := router.Key("telegram", "12345678") // "telegram:12345678"
+key := router.Key("cli", "cli")           // "cli:cli"
+```
+
+The `runMultiChannel` loop in `cmd/ua` calls `router.Key(ch.ID(), msg.SessionID)` for every
+inbound message before looking up or creating the conversation in the `SessionStore`.
+
+---
+
 ## CLI Channel (`internal/channel/cli`)
 
 A readline-based interactive terminal channel. Single session ID (`"cli"`).
@@ -61,6 +81,112 @@ ch.Stream(ctx, chunkChan)     // writes chunks to stdout as they arrive, flushes
 **Stream:** Writes each `string` chunk from the channel to stdout without buffering, followed by
 a trailing newline when the chunks channel closes.
 
+**Fork command:** The CLI receive goroutine handles `/fork` inline, branching the conversation
+tree and updating the in-goroutine session ID without involving the worker pool.
+
+---
+
+## Telegram Channel (`internal/channel/telegram`)
+
+A long-polling Telegram Bot API channel. Session IDs are the numeric Telegram chat ID as a string.
+
+```go
+ch, err := telegram.New(os.Getenv("TELEGRAM_BOT_TOKEN"))
+defer ch.Close()
+```
+
+**Polling:** A background goroutine calls `getUpdates` with `timeout=30` (long-polling). The
+dedicated `http.Client` has a 35-second timeout to avoid premature cancellation. On transient
+errors the goroutine waits 5 seconds before retrying. The update offset is advanced after each
+successful response to prevent re-delivery.
+
+**Session ID:** Set to `strconv.FormatInt(chat.id, 10)` from the incoming update.
+
+**Send:** Calls `POST https://api.telegram.org/bot<token>/sendMessage`. Content is truncated to
+4096 Unicode code points (Telegram's limit) if necessary.
+
+**Stream:** Drains chunks and discards them; streaming edits are a future feature. Use `Send`
+for reply delivery.
+
+**Buffer:** Inbound updates are buffered (capacity 64). When the buffer is full, updates are
+dropped rather than blocking the poll loop.
+
+**Close:** Cancels the polling goroutine context; all outstanding `Receive` calls unblock.
+
+**Environment variables:**
+
+| Variable | Description |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | Bot token; required to enable the channel |
+
+---
+
+## Cron / Heartbeat Channel (`internal/channel/cron`)
+
+A periodic heartbeat channel for autonomous, headless agent operation. Fires a synthetic
+`InboundMessage` at a fixed interval. Inspired by the OpenClaw autonomous agent pattern.
+
+```go
+ch, err := cron.New(
+    "/path/to/mem.db",   // SQLite DB path for tick state persistence
+    heartbeatContent,    // message content emitted on each tick
+    time.Minute,         // tick interval; 0 defaults to 1 minute
+)
+defer ch.Close()
+```
+
+**Session ID:** Fixed as `"cron"`. With `SessionRouter`, the full key is `"cron:cron"`.
+
+**Single-flight guard:** If the previous tick's handler goroutine is still running when the next
+tick fires, the new tick is dropped rather than spawning a concurrent handler. Uses `sync.Mutex`.
+
+**Persistence:** Tick state is stored in a `cron_ticks` SQLite table:
+
+```sql
+CREATE TABLE cron_ticks (
+    schedule  TEXT    PRIMARY KEY,
+    last_tick INTEGER NOT NULL DEFAULT 0
+);
+```
+
+On each tick, the channel truncates the current time to the interval boundary and checks whether
+`last_tick >= tickTime`. If already recorded, the tick is skipped. This prevents re-execution
+after a process restart.
+
+**Send / Stream:** Both are no-ops; the cron channel has no human recipient.
+
+**Environment variables (read by `cmd/ua`):**
+
+| Variable | Description |
+|---|---|
+| `CRON_ENABLED` | `true` to enable the cron channel (default: `false`) |
+| `HEARTBEAT_FILE` | Path to the heartbeat content file (default: `HEARTBEAT.md` in cwd) |
+| `CRON_INTERVAL` | Tick interval as a Go duration string, e.g. `"5m"` (default: `"1m"`) |
+
+**Heartbeat content:** When `HEARTBEAT_FILE` is set (or `HEARTBEAT.md` exists in cwd), its
+content is used as the tick message. Otherwise a built-in fallback prompt is used.
+
+---
+
+## Runtime Modes (`cmd/ua`)
+
+### Interactive (default when stdin is a TTY, or `--interactive`)
+
+Starts the CLI channel plus any configured background channels (Telegram, cron). All channels
+fan messages into the shared goroutine pool.
+
+### Daemon (`--daemon`, or when stdin is not a TTY)
+
+No CLI channel is started. Log output goes to both `os.Stderr` and the configured log file
+simultaneously via `io.MultiWriter`. Designed for systemd or container deployments.
+
+### Concurrency Model
+
+Each channel runs its own `Receive` goroutine. Messages are forwarded to a shared
+`chan inboundEnvelope` (buffered at `workerPoolSize * 2`). A semaphore limits concurrent
+agent invocations to `workerPoolSize = 8`. Context cancellation propagates into all goroutines
+for clean shutdown on `SIGINT`/`SIGTERM`.
+
 ---
 
 ## Adding a Custom Channel
@@ -73,3 +199,5 @@ func (c *MyChannel) Send(ctx context.Context, msg *channel.OutboundMessage) erro
 func (c *MyChannel) Stream(ctx context.Context, chunks <-chan string) error       { /* ... */ }
 func (c *MyChannel) Close() error                                                  { /* ... */ }
 ```
+
+Register it in `cmd/ua/main.go`'s `run()` function alongside the existing channels.

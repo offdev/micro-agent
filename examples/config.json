@@ -1,0 +1,15 @@
+{
+  "llama_url": "http://localhost:8080",
+  "agent_model": "default",
+  "agent_max_tokens": 8192,
+  "shell_exec": false,
+  "workdir": "~/.micro-agent/workdir",
+  "memory_db": "~/.micro-agent/mem.db",
+  "brave_api_key": "",
+  "log_file": "~/.micro-agent/ua.log",
+  "telegram_bot_token": "",
+  "telegram_chat_id": 0,
+  "cron_enabled": false,
+  "heartbeat_file": "HEARTBEAT.md",
+  "cron_interval": "1m"
+}

@@ -1,7 +1,7 @@
 # provider/llamacpp — llama-server HTTP Provider
 
 **Package path:** `offdev/micro-agent-go/internal/provider/llamacpp`  
-**Last updated:** 2026-03-09  
+**Last updated:** 2026-03-11  
 **Milestone:** 1 (Foundation)
 
 ---
@@ -38,6 +38,9 @@ for delta := range ch {
     fmt.Print(delta.Content)
 }
 
+// Optional: trace raw response shape when parsed content/tool_calls are empty (e.g. -vvv)
+provider.SetTraceLogger(log)
+
 // Embeddings (not part of core.LLMProvider interface)
 vec, err := provider.Embed(ctx, "some text to embed")
 ```
@@ -56,6 +59,13 @@ Requests are sent as JSON to `/v1/chat/completions` (OpenAI-compatible format).
 
 **Content nullability:** Assistant messages with only tool calls send `"content": null`.
 Messages with text content send `"content": "<text>"`.
+
+**Response content:** The provider accepts `message.content` as either a JSON string or an
+array of parts (e.g. `[{"type":"text","text":"..."}]`). Some backends return content as an
+array after tool-use turns; parsing both shapes ensures the agent loop continues correctly
+(e.g. cron heartbeat with tool calls). When the server reports output tokens but parsed
+content and tool_calls are empty, trace logging (`-vvv`) can log the raw message for
+diagnostics (see `SetTraceLogger`).
 
 ---
 

@@ -110,6 +110,33 @@ tools.NewRunTests()
 
 ---
 
+## Messaging Tools
+
+### telegram_send
+
+Sends a Telegram message via the Bot API.
+
+```json
+{ "chat_id": "123456789", "text": "Hello!", "parse_mode": "HTML" }
+```
+
+| Field        | Type   | Required | Description                                              |
+|--------------|--------|----------|----------------------------------------------------------|
+| `chat_id`    | string | no*      | Numeric chat ID as a string (supports negative group IDs). Required when no default is configured. |
+| `text`       | string | yes      | Message content; truncated to 4096 characters if longer  |
+| `parse_mode` | string | no       | `"HTML"` or `"MarkdownV2"` for formatted text; omit for plain text |
+
+`chat_id` becomes optional when `TELEGRAM_CHAT_ID` (or `telegram_chat_id` in config) is set; omitting it sends to the configured default chat.
+
+Returns `"message sent to chat <chat_id>"` on success. Only registered when `TELEGRAM_BOT_TOKEN`
+is set in the environment or config.
+
+```go
+tools.NewTelegramSend(os.Getenv("TELEGRAM_BOT_TOKEN"), defaultChatID)
+```
+
+---
+
 ## Registering Tools
 
 Pass tools as a `[]core.Tool` slice to `core.Agent.Tools`:

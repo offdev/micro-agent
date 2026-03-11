@@ -1,4 +1,4 @@
-package main
+package logger
 
 import (
 	"context"
@@ -14,6 +14,14 @@ import (
 	"time"
 
 	"offdev/micro-agent-go/internal/core"
+)
+
+// Package-level singleton state. setupOnce ensures the logger and its underlying
+// file are opened exactly once, preventing concurrent writers to the same log file.
+var (
+	setupOnce sync.Once
+	instance  *slog.Logger
+	closeFn   func()
 )
 
 // ParseVerbosity scans os.Args for -v, -vv, -vvv (and double-dash variants)
@@ -37,20 +45,28 @@ func ParseVerbosity() int {
 	return level
 }
 
-// SetupLogger configures the global slog logger based on verbosity and log file path.
-// If logFile is empty, output goes to stderr. Returns the configured logger and a
-// close func that must be called to flush and release the log file (if any).
-func SetupLogger(verbosity int, logFile string) (*slog.Logger, func()) {
-	level := levelFor(verbosity)
-	w, closer := openLogWriter(logFile)
-	opts := &slog.HandlerOptions{
-		Level:     level,
-		AddSource: verbosity >= 3,
-	}
-	h := newColorHandler(w, opts)
-	logger := slog.New(h)
-	slog.SetDefault(logger)
-	return logger, closer
+// Setup configures the global slog logger on the first call and returns it.
+// Subsequent calls are no-ops: the already-configured logger and the same
+// idempotent close func are returned without touching any file or handler.
+//
+// In daemon mode, output is written to both os.Stderr and the log file via
+// io.MultiWriter. The returned close func flushes and releases the log file
+// and is safe to call multiple times.
+func Setup(verbosity int, logFile string, daemon bool) (*slog.Logger, func()) {
+	setupOnce.Do(func() {
+		level := levelFor(verbosity)
+		w, rawClose := openLogWriter(logFile, daemon)
+		opts := &slog.HandlerOptions{
+			Level:     level,
+			AddSource: verbosity >= 3,
+		}
+		h := newColorHandler(w, opts)
+		instance = slog.New(h)
+		slog.SetDefault(instance)
+		var once sync.Once
+		closeFn = func() { once.Do(rawClose) }
+	})
+	return instance, closeFn
 }
 
 // levelFor maps a verbosity value (0–3) to the corresponding slog level.
@@ -68,8 +84,9 @@ func levelFor(verbosity int) slog.Level {
 }
 
 // openLogWriter returns an io.Writer for log output and a close func.
+// In daemon mode, output goes to both os.Stderr and the log file simultaneously.
 // Falls back to os.Stderr on any error opening the specified file.
-func openLogWriter(logFile string) (io.Writer, func()) {
+func openLogWriter(logFile string, daemon bool) (io.Writer, func()) {
 	if logFile == "" {
 		return os.Stderr, func() {}
 	}
@@ -79,6 +96,10 @@ func openLogWriter(logFile string) (io.Writer, func()) {
 	f, err := os.OpenFile(logFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return os.Stderr, func() {}
+	}
+	if daemon {
+		// Daemon mode: log to both stderr (for systemd/process supervision) and the file.
+		return io.MultiWriter(os.Stderr, f), func() { _ = f.Close() }
 	}
 	return f, func() { _ = f.Close() }
 }

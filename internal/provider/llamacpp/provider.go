@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -28,6 +29,7 @@ const defaultBaseURL = "http://localhost:8080"
 type Provider struct {
 	baseURL    string
 	httpClient *http.Client
+	traceLog   *slog.Logger // optional; when set, log raw message when parsed content/tool_calls empty but usage reports output tokens
 }
 
 // New creates a Provider targeting baseURL.
@@ -44,11 +46,61 @@ func New(baseURL string) *Provider {
 	}
 }
 
+// SetTraceLogger sets a logger for diagnostic trace when the server returns output
+// tokens but parsed content and tool_calls are empty (e.g. to inspect response shape).
+// Optional; pass nil to disable.
+func (p *Provider) SetTraceLogger(log *slog.Logger) {
+	p.traceLog = log
+}
+
 // ---- wire types ---------------------------------------------------------------
+
+// oaiContent unmarshals from either a JSON string or an array of content parts
+// (e.g. [{"type":"text","text":"..."}]). Some backends return content as array
+// after tool-use turns; parsing both shapes avoids empty response when the model
+// produced text we would otherwise drop.
+type oaiContent struct {
+	text string
+}
+
+func (c *oaiContent) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		c.text = s
+		return nil
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(data, &parts); err != nil {
+		return err
+	}
+	for _, p := range parts {
+		if p.Type == "text" {
+			c.text += p.Text
+		}
+	}
+	return nil
+}
+
+func (c *oaiContent) MarshalJSON() ([]byte, error) {
+	if c == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(c.text)
+}
+
+func (c *oaiContent) String() string {
+	if c == nil {
+		return ""
+	}
+	return c.text
+}
 
 type oaiMessage struct {
 	Role       string        `json:"role"`
-	Content    *string       `json:"content"`
+	Content    *oaiContent   `json:"content"`
 	ToolCalls  []oaiToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string        `json:"tool_call_id,omitempty"`
 	Name       string        `json:"name,omitempty"`
@@ -128,11 +180,13 @@ func (p *Provider) Complete(ctx context.Context, req *core.CompletionRequest) (*
 		return nil, fmt.Errorf("llamacpp: empty choices in response")
 	}
 
-	return oaiMessageToResponse(
-		chatResp.Choices[0].Message,
-		chatResp.Usage.PromptTokens,
-		chatResp.Usage.CompletionTokens,
-	), nil
+	msg := chatResp.Choices[0].Message
+	resp := oaiMessageToResponse(msg, chatResp.Usage.PromptTokens, chatResp.Usage.CompletionTokens)
+	if p.traceLog != nil && chatResp.Usage.CompletionTokens > 0 && resp.Content == "" && len(resp.ToolCalls) == 0 {
+		raw, _ := json.Marshal(msg)
+		p.traceLog.Log(ctx, core.LevelTrace, "llamacpp response shape", "raw_message", string(raw))
+	}
+	return resp, nil
 }
 
 // Stream starts a streaming chat completion and returns a channel of incremental deltas.
@@ -193,7 +247,7 @@ func (p *Provider) Stream(ctx context.Context, req *core.CompletionRequest) (<-c
 			delta := chunk.Choices[0].Delta
 			var content string
 			if delta.Content != nil {
-				content = *delta.Content
+				content = delta.Content.String()
 			}
 			if content == "" {
 				continue
@@ -320,8 +374,7 @@ func coreMessageToOAI(m core.Message) oaiMessage {
 
 	// Assistant messages with only tool calls have null content in the OpenAI API.
 	if len(m.ToolCalls) == 0 || m.Content != "" {
-		s := m.Content
-		msg.Content = &s
+		msg.Content = &oaiContent{text: m.Content}
 	}
 
 	if len(m.ToolCalls) > 0 {
@@ -347,7 +400,7 @@ func oaiMessageToResponse(msg oaiMessage, inputTokens, outputTokens int) *core.R
 		OutputTokens: outputTokens,
 	}
 	if msg.Content != nil {
-		resp.Content = *msg.Content
+		resp.Content = msg.Content.String()
 	}
 	for _, tc := range msg.ToolCalls {
 		resp.ToolCalls = append(resp.ToolCalls, core.ToolCall{
