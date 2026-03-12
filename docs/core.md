@@ -61,7 +61,7 @@ type ToolDef struct {
 }
 ```
 
-### ModelConfig / AgentConfig
+### ModelConfig
 
 ```go
 type ModelConfig struct {
@@ -69,12 +69,6 @@ type ModelConfig struct {
     Name        string
     MaxTokens   int
     Temperature float32
-}
-
-type AgentConfig struct {
-    ID           string
-    Instructions string
-    Model        ModelConfig
 }
 ```
 

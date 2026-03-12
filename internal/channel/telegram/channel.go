@@ -18,15 +18,19 @@ import (
 )
 
 const (
-	channelID      = "telegram"
-	maxMsgLen      = 4096
-	inboundBuf     = 64
-	apiBase        = "https://api.telegram.org/bot"
-	pollTimeout    = 30               // seconds; passed to Telegram's getUpdates timeout param
-	httpTimeout    = 35 * time.Second // must exceed pollTimeout to avoid premature cancellation
-	retryDelay     = 5 * time.Second
+	channelID   = "telegram"
+	inboundBuf   = 64
+	pollTimeout  = 30               // seconds; passed to Telegram's getUpdates timeout param
+	httpTimeout  = 35 * time.Second // must exceed pollTimeout to avoid premature cancellation
+	retryDelay   = 5 * time.Second
 	typingInterval = 4 * time.Second // max frequency for "typing" chat actions
 )
+
+// APIBase is the Telegram Bot API base URL without the token. Used by the channel and telegram_send tool.
+const APIBase = "https://api.telegram.org/bot"
+
+// MaxMessageLength is Telegram's sendMessage text limit (Unicode code points). Content longer than this is truncated.
+const MaxMessageLength = 4096
 
 // contextKey type for context values (private to package).
 type contextKey string
@@ -79,7 +83,7 @@ func New(token string) (*Channel, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := &Channel{
-		apiURL: apiBase + token,
+		apiURL: APIBase + token,
 		msgs:   make(chan *channel.InboundMessage, inboundBuf),
 		client: &http.Client{Timeout: httpTimeout},
 		cancel: cancel,
@@ -102,30 +106,35 @@ func (c *Channel) Receive(ctx context.Context) (*channel.InboundMessage, error) 
 }
 
 // Send delivers msg.Content to the Telegram chat identified by msg.SessionID.
-// Content is truncated to maxMsgLen Unicode code points if necessary.
-// If msg.ParseMode is set it is used; otherwise parse_mode is chosen from content (ChooseParseMode).
+// Content is truncated and parse_mode is chosen or applied via PrepareContent.
 func (c *Channel) Send(ctx context.Context, msg *channel.OutboundMessage) error {
 	chatID, err := strconv.ParseInt(msg.SessionID, 10, 64)
 	if err != nil {
 		return fmt.Errorf("telegram: invalid session ID %q: %w", msg.SessionID, err)
 	}
+	text, parseMode, skipEscape := PrepareContent(msg.Content, msg.ParseMode)
+	return c.sendMessage(ctx, chatID, text, parseMode, skipEscape)
+}
 
-	text := msg.Content
-	if runes := []rune(text); len(runes) > maxMsgLen {
-		text = string(runes[:maxMsgLen-1]) + "…"
+// PrepareContent truncates text to MaxMessageLength, chooses or applies parse_mode, and converts
+// unsupported Markdown (** and ##) to HTML when needed. Call from the channel Send or telegram_send tool.
+// existingParseMode is used when non-empty; otherwise parse mode is chosen from content.
+// Returns prepared text, final parse_mode, and skipEscape (true when text was already escaped by MarkdownToHTML).
+func PrepareContent(text string, existingParseMode string) (preparedText string, parseMode string, skipEscape bool) {
+	if runes := []rune(text); len(runes) > MaxMessageLength {
+		text = string(runes[:MaxMessageLength-1]) + "…"
 	}
-
-	parseMode := msg.ParseMode
-	if parseMode == "" {
+	if existingParseMode != "" {
+		parseMode = existingParseMode
+	} else {
 		parseMode = ChooseParseMode(text)
 	}
-	skipEscape := false
 	if parseMode == "Markdown" && HasUnsupportedMarkdown(text) {
 		text = MarkdownToHTML(text)
 		parseMode = "HTML"
 		skipEscape = true
 	}
-	return c.sendMessage(ctx, chatID, text, parseMode, skipEscape)
+	return text, parseMode, skipEscape
 }
 
 // SendTyping sends the "typing" chat action to the given chat so the user sees a typing indicator.

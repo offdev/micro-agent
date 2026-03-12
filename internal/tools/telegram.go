@@ -13,11 +13,7 @@ import (
 	"offdev/micro-agent-go/internal/core"
 )
 
-const (
-	telegramAPIBase   = "https://api.telegram.org/bot"
-	telegramMaxMsg    = 4096
-	telegramSendTimeout = 10 * time.Second
-)
+const telegramSendTimeout = 10 * time.Second
 
 type telegramSendTool struct {
 	apiURL        string
@@ -36,7 +32,7 @@ type telegramSendReq struct {
 // defaultChatID, when non-zero, is used when the caller omits chat_id.
 func NewTelegramSend(token string, defaultChatID int64) core.Tool {
 	return &telegramSendTool{
-		apiURL:        telegramAPIBase + token,
+		apiURL:        telegram.APIBase + token,
 		client:        &http.Client{Timeout: telegramSendTimeout},
 		defaultChatID: defaultChatID,
 	}
@@ -109,15 +105,7 @@ func (t *telegramSendTool) Execute(ctx context.Context, params json.RawMessage) 
 		return "", fmt.Errorf("telegram_send: chat_id is required")
 	}
 
-	text := p.Text
-	if runes := []rune(text); len(runes) > telegramMaxMsg {
-		text = string(runes[:telegramMaxMsg-1]) + "…"
-	}
-	parseMode := telegram.ChooseParseMode(text)
-	if parseMode == "Markdown" && telegram.HasUnsupportedMarkdown(text) {
-		text = telegram.MarkdownToHTML(text)
-		parseMode = "HTML"
-	}
+	text, parseMode, _ := telegram.PrepareContent(p.Text, "")
 	body, err := json.Marshal(telegramSendReq{
 		ChatID:    chatID,
 		Text:      text,
