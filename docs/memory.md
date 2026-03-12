@@ -60,52 +60,68 @@ For the `"summarize"` strategy, the runtime:
 
 ---
 
-## SQLiteStore
+## Milvus-backed Long-Term Memory
 
-Implements `core.MemoryStore`. Uses `modernc.org/sqlite` (CGo-free, transpiled SQLite) so the
-binary remains a pure-Go, statically-linkable build.
+Long-term memory is implemented as a `core.MemoryStore` backed by [Milvus](https://milvus.io),
+accessed via the official Go client `github.com/milvus-io/milvus-sdk-go/v2`. SQLite is no longer
+used for long-term memory; it remains only for cron tick persistence.
 
-### Schema
+### Collection schema
 
-```sql
-CREATE TABLE memories (
-    key       TEXT    PRIMARY KEY,
-    content   TEXT    NOT NULL,
-    embedding BLOB,         -- IEEE 754 little-endian float32 array; NULL when no embedding
-    tags      TEXT    NOT NULL DEFAULT '[]',  -- JSON array of strings
-    ts        INTEGER NOT NULL,               -- Unix milliseconds
-    agent_id  TEXT    NOT NULL DEFAULT ''
-);
+The `MilvusStore` uses a single collection (default name `memories`) with fields:
+
+```text
+key        VarChar PRIMARY KEY  -- unique memory key
+content    VarChar              -- stored text content
+embedding  FloatVector          -- semantic embedding from EmbedFunc
+tags       VarChar              -- JSON-encoded []string
+ts         Int64                -- Unix milliseconds
+agent_id   VarChar              -- optional agent identifier
 ```
 
-### Constructor
+String fields have bounded lengths (key/agent_id ≈ 256, content ≈ 8192, tags ≈ 2048) to keep the
+schema efficient.
+
+### Index and metric
+
+On first use the store:
+
+1. Probes the embedding dimension once via the configured `EmbedFunc`.
+2. Creates the collection with a `FloatVector` `embedding` field at that dimension.
+3. Creates a `FLAT` index on `embedding`.
+
+Vector search uses the Milvus `COSINE` metric over this index. From the caller’s perspective
+search remains O(1); Milvus is responsible for the actual ANN/scan complexity.
+
+### Constructor and embedding flow
+
+`internal/app` wires the store as:
 
 ```go
-store, err := memory.NewSQLiteStore(
-    "~/.micro-agent/mem.db",
-    provider.Embed,  // nil = text search only
-)
+embed := provider.Embed // when MEMORY_EMBED is true
+store, err := memory.OpenStore(cfg, embed)
 ```
 
-The application uses `memory.OpenStore(path, embed)` to create the parent directory (if needed) and then open the store; use `OpenStore` when the path may not yet exist. Embeddings are **enabled by default** when the provider supplies `Embed`; set `MEMORY_EMBED=false` or `memory.embed: false` in config to disable (e.g. when the backend does not support `/v1/embeddings`).
+- When `embed` is nil (e.g. `MEMORY_EMBED=false` or backend lacks `/v1/embeddings`), `OpenStore`
+  returns `nil` and the agent runs without long-term memory.
+- When `embed` is non-nil, `MilvusStore.Save` automatically calls `embed(content)` if
+  `Memory.Embedding` is empty; embeddings are stored in the `embedding` vector field.
 
-Pass `nil` as the `EmbedFunc` to operate without vector search. In that mode, `Search` uses
-SQLite FTS5 full-text search when available, falling back to `LIKE` substring matching ordered by recency.
+### Search and tag filtering
 
-### Vector Search
+`Search(ctx, query, topK, opts)` works as follows:
 
-When an `EmbedFunc` is provided:
-1. `Save` calls `embed(content)` automatically if `Memory.Embedding` is nil.
-2. Embeddings are stored as IEEE 754 little-endian float32 BLOBs.
-3. `Search` generates a query embedding, loads all rows with non-null embeddings, computes
-   cosine similarity in-process, and returns the top-K results sorted by score.
+1. Generate a query embedding via `EmbedFunc(query)`.
+2. Call Milvus `Search` on the `embedding` field with metric `COSINE` and index `FLAT`.
+3. Request `key`, `content`, `tags`, `ts`, and `agent_id` as output fields.
+4. Reconstruct `[]core.Memory` from the result set.
 
-**Complexity:** O(n) per search. Suitable for the memory sizes expected in v0.1. Replacing
-with a proper ANN index is deferred to a later milestone.
+When `opts.TagsInclude` is non-empty, the store performs client-side tag filtering:
 
-**Note on sqlite-vss:** The PRD references `sqlite-vss`, a C extension incompatible with the
-pure-Go build constraint. The in-process cosine similarity approach preserves the same interface
-contract; the implementation can be swapped without API changes.
+- `tags` is stored as a JSON-encoded `[]string`.
+- Results are restricted to memories whose decoded tag set intersects `opts.TagsInclude`.
+
+The `memory_search` tool continues to expose tag filters via the optional `tags` parameter.
 
 ### Tag filtering
 

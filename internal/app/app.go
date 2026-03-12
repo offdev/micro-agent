@@ -61,12 +61,12 @@ func Run(
 	if cfg.MemoryEmbed {
 		embed = provider.Embed
 	}
-	memDB, err := memory.OpenStore(cfg.MemoryDB, embed)
+	memStore, err := memory.OpenStore(cfg, embed)
 	if err != nil {
 		slog.Warn("long-term memory unavailable", "err", err)
 	}
 
-	supervisor := buildSupervisor(cfg, provider, memDB, log, verbosity)
+	supervisor := buildSupervisor(cfg, provider, memStore, log, verbosity)
 
 	sessions := memory.NewSessionStore(cfg.MaxMessages)
 	tree := memory.NewConversationTree()

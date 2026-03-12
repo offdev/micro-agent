@@ -25,6 +25,11 @@ type Config struct {
 	Workdir             string
 	MemoryDB            string
 	MemoryEmbed         bool
+	MilvusAddr          string
+	MilvusUsername      string
+	MilvusPassword      string
+	MilvusDBName        string
+	MilvusCollection    string
 	BraveAPIKey         string
 	LogFile             string
 	TelegramToken       string
@@ -62,9 +67,14 @@ type llamacppSection struct {
 }
 
 type memorySection struct {
-	Backend string `json:"backend"`
-	Path    string `json:"path"`
-	Embed   *bool  `json:"embed"`
+	Backend        string `json:"backend"`
+	Path           string `json:"path"`
+	Embed          *bool  `json:"embed"`
+	MilvusAddr     string `json:"milvus_addr"`
+	MilvusUsername string `json:"milvus_username"`
+	MilvusPassword string `json:"milvus_password"`
+	MilvusDBName   string `json:"milvus_db"`
+	MilvusColl     string `json:"milvus_collection"`
 }
 
 type channelsSection struct {
@@ -144,6 +154,20 @@ func resolve(fc fileConfig) Config {
 	}
 	memoryEmbed := envBool("MEMORY_EMBED", memoryEmbedDefault)
 
+	var milvusAddr, milvusUser, milvusPass, milvusDB, milvusColl string
+	if fc.Memory != nil {
+		milvusAddr = fc.Memory.MilvusAddr
+		milvusUser = fc.Memory.MilvusUsername
+		milvusPass = fc.Memory.MilvusPassword
+		milvusDB = fc.Memory.MilvusDBName
+		milvusColl = fc.Memory.MilvusColl
+	}
+	milvusAddr = envOr("MILVUS_ADDR", milvusAddr)
+	milvusUser = envOr("MILVUS_USERNAME", milvusUser)
+	milvusPass = envOr("MILVUS_PASSWORD", milvusPass)
+	milvusDB = envOr("MILVUS_DB", milvusDB)
+	milvusColl = envOr("MILVUS_COLLECTION", milvusColl)
+
 	braveAPIKey := ""
 	if fc.Tools != nil {
 		braveAPIKey = fc.Tools.BraveAPIKey
@@ -185,6 +209,11 @@ func resolve(fc fileConfig) Config {
 		Workdir:             workdir,
 		MemoryDB:            memoryDB,
 		MemoryEmbed:         memoryEmbed,
+		MilvusAddr:          milvusAddr,
+		MilvusUsername:      milvusUser,
+		MilvusPassword:      milvusPass,
+		MilvusDBName:        milvusDB,
+		MilvusCollection:    milvusColl,
 		BraveAPIKey:         braveAPIKey,
 		LogFile:             logFile,
 		TelegramToken:       telegramToken,

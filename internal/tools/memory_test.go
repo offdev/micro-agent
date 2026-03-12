@@ -3,11 +3,15 @@ package tools_test
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/milvus-io/milvus-sdk-go/v2/client"
+	"github.com/milvus-io/milvus-sdk-go/v2/entity"
+
+	"offdev/micro-agent-go/internal/core"
 	"offdev/micro-agent-go/internal/memory"
 	"offdev/micro-agent-go/internal/tools"
 )
@@ -15,14 +19,14 @@ import (
 // TestMemoryTools exercises memory_save, memory_search, and memory_delete
 // against a real SQLiteStore to satisfy the integration-test acceptance criterion.
 func TestMemoryTools(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "mem.db")
-	store, err := memory.NewSQLiteStore(dbPath, nil) // no embeddings — text search only
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer os.Remove(dbPath)
-
 	ctx := context.Background()
+	fake := newFakeMilvusClient()
+	embed := func(_ context.Context, _ string) ([]float32, error) { return []float32{0, 1}, nil }
+
+	store, err := memoryTestStore(ctx, fake, embed)
+	if err != nil {
+		t.Fatalf("memoryTestStore: %v", err)
+	}
 
 	saveTool := tools.NewMemorySave(store)
 	searchTool := tools.NewMemorySearch(store)
@@ -82,13 +86,15 @@ func TestMemoryTools(t *testing.T) {
 
 // TestMemoryToolValidation checks that tools reject invalid parameters.
 func TestMemoryToolValidation(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "mem.db")
-	store, err := memory.NewSQLiteStore(dbPath, nil)
+	ctx := context.Background()
+	fake := newFakeMilvusClient()
+	embed := func(_ context.Context, _ string) ([]float32, error) { return []float32{0, 1}, nil }
+
+	store, err := memoryTestStore(ctx, fake, embed)
 	if err != nil {
-		t.Fatalf("open store: %v", err)
+		t.Fatalf("memoryTestStore: %v", err)
 	}
 
-	ctx := context.Background()
 	saveTool := tools.NewMemorySave(store)
 	searchTool := tools.NewMemorySearch(store)
 	deleteTool := tools.NewMemoryDelete(store)
@@ -111,13 +117,15 @@ func TestMemoryToolValidation(t *testing.T) {
 
 // TestMemorySearchTagFilter verifies that memory_search with tags restricts results to entries that have at least one of the given tags.
 func TestMemorySearchTagFilter(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "mem.db")
-	store, err := memory.NewSQLiteStore(dbPath, nil)
+	ctx := context.Background()
+	fake := newFakeMilvusClient()
+	embed := func(_ context.Context, _ string) ([]float32, error) { return []float32{0, 1}, nil }
+
+	store, err := memoryTestStore(ctx, fake, embed)
 	if err != nil {
-		t.Fatalf("open store: %v", err)
+		t.Fatalf("memoryTestStore: %v", err)
 	}
 
-	ctx := context.Background()
 	saveTool := tools.NewMemorySave(store)
 	searchTool := tools.NewMemorySearch(store)
 
@@ -158,4 +166,119 @@ func TestMemorySearchTagFilter(t *testing.T) {
 	if resultC != "no matching memories found" {
 		t.Errorf("memory_search tags=c: expected no results, got: %s", resultC)
 	}
+}
+
+// memoryTestStore wraps the internal Milvus-backed store with a fake client for tools tests.
+func memoryTestStore(ctx context.Context, c *fakeMilvusClient, embed memory.EmbedFunc) (core.MemoryStore, error) {
+	return memory.NewForTest(ctx, c, "", "test_memories_tools", embed)
+}
+
+// fakeMilvusClient mirrors the fake client in internal/memory tests, duplicated here to keep tools tests focused.
+type fakeMilvusClient struct {
+	records map[string]core.Memory
+}
+
+func newFakeMilvusClient() *fakeMilvusClient {
+	return &fakeMilvusClient{records: make(map[string]core.Memory)}
+}
+
+func (f *fakeMilvusClient) UsingDatabase(_ context.Context, _ string) error { return nil }
+func (f *fakeMilvusClient) HasCollection(_ context.Context, _ string) (bool, error) {
+	return true, nil
+}
+func (f *fakeMilvusClient) CreateCollection(context.Context, *entity.Schema, int32, ...client.CreateCollectionOption) error {
+	return nil
+}
+func (f *fakeMilvusClient) LoadCollection(context.Context, string, bool, ...client.LoadCollectionOption) error {
+	return nil
+}
+func (f *fakeMilvusClient) CreateIndex(context.Context, string, string, entity.Index, bool, ...client.IndexOption) error {
+	return nil
+}
+func (f *fakeMilvusClient) Insert(context.Context, string, string, ...entity.Column) (entity.Column, error) {
+	return nil, nil
+}
+func (f *fakeMilvusClient) Upsert(_ context.Context, _ string, _ string, cols ...entity.Column) (entity.Column, error) {
+	rec := core.Memory{}
+	for _, c := range cols {
+		switch c.Name() {
+		case "key":
+			v, _ := c.Get(0)
+			rec.Key = v.(string)
+		case "content":
+			v, _ := c.Get(0)
+			rec.Content = v.(string)
+		case "tags":
+			v, _ := c.Get(0)
+			_ = json.Unmarshal([]byte(v.(string)), &rec.Tags)
+		case "ts":
+			v, _ := c.Get(0)
+			if ts, ok := v.(int64); ok {
+				rec.Timestamp = time.UnixMilli(ts)
+			}
+		case "agent_id":
+			v, _ := c.Get(0)
+			rec.AgentID = v.(string)
+		}
+	}
+	f.records[rec.Key] = rec
+	return nil, nil
+}
+func (f *fakeMilvusClient) Query(_ context.Context, _ string, _ []string, expr string, _ []string, _ ...client.SearchQueryOptionFunc) (client.ResultSet, error) {
+	var key string
+	fmt.Sscanf(expr, "key == \"%s\"", &key)
+	key = strings.TrimSuffix(key, "\"")
+	rec, ok := f.records[key]
+	if !ok {
+		return client.ResultSet{}, nil
+	}
+	return client.ResultSet{
+		entity.NewColumnVarChar("key", []string{rec.Key}),
+		entity.NewColumnVarChar("content", []string{rec.Content}),
+		entity.NewColumnVarChar("tags", []string{mustJSON(rec.Tags)}),
+		entity.NewColumnInt64("ts", []int64{rec.Timestamp.UnixMilli()}),
+		entity.NewColumnVarChar("agent_id", []string{rec.AgentID}),
+	}, nil
+}
+func (f *fakeMilvusClient) Search(_ context.Context, _ string, _ []string, _ string, _ []string, _ []entity.Vector, _ string, _ entity.MetricType, topK int, _ entity.SearchParam, _ ...client.SearchQueryOptionFunc) ([]client.SearchResult, error) {
+	n := len(f.records)
+	keys := make([]string, 0, len(f.records))
+	contents := make([]string, 0, len(f.records))
+	tags := make([]string, 0, len(f.records))
+	ts := make([]int64, 0, len(f.records))
+	agents := make([]string, 0, len(f.records))
+	for _, rec := range f.records {
+		keys = append(keys, rec.Key)
+		contents = append(contents, rec.Content)
+		tags = append(tags, mustJSON(rec.Tags))
+		ts = append(ts, rec.Timestamp.UnixMilli())
+		agents = append(agents, rec.AgentID)
+	}
+	rs := client.ResultSet{
+		entity.NewColumnVarChar("key", keys),
+		entity.NewColumnVarChar("content", contents),
+		entity.NewColumnVarChar("tags", tags),
+		entity.NewColumnInt64("ts", ts),
+		entity.NewColumnVarChar("agent_id", agents),
+	}
+	return []client.SearchResult{{
+		ResultCount: n,
+		Fields:      rs,
+	}}, nil
+}
+func (f *fakeMilvusClient) Delete(_ context.Context, _ string, _ string, expr string) error {
+	// expr pattern: key in ["value"]
+	const prefix = "key in [\""
+	if !strings.HasPrefix(expr, prefix) || !strings.HasSuffix(expr, "\"]") {
+		return nil
+	}
+	key := strings.TrimSuffix(strings.TrimPrefix(expr, prefix), "\"]")
+	delete(f.records, key)
+	return nil
+}
+func (f *fakeMilvusClient) Close() error                                             { return nil }
+
+func mustJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }

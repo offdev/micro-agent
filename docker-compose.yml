@@ -1,7 +1,7 @@
-# Agent only. llama-server is not managed here; it must be running separately
-# (e.g. on the host). Set LLAMA_URL so the agent can reach it:
-#   LLAMA_URL=http://host.docker.internal:8080  (llama-server on host)
-#   LLAMA_URL=http://localhost:8080             (llama-server in another container on same network)
+# Agent + Milvus standalone. llama-server is not managed here; it must be running
+# separately (e.g. on the host). Set LLAMA_URL so the agent can reach it:
+#   LLAMA_URL=http://host.docker.internal:8080  (llama-server on host, Mac/Windows)
+#   LLAMA_URL=http://localhost:8080             (llama-server on same host when using host network)
 #
 # From repo root: docker compose up -d
 # Build context is repo root (.) so COPY in Dockerfile sees go.mod and full tree.
@@ -9,6 +9,11 @@
 # Process runs as non-root user `app`; $HOME is /home/app. Host ~/.micro-agent
 # is mounted at /home/app/.micro-agent (writeable). config.json and SYSTEM.md
 # are mounted read-only; ensure they exist on the host. mkdir -p ~/.micro-agent
+#
+# Milvus standalone (https://milvus.io/docs/install_standalone-docker.md):
+# etcd + minio + standalone. All services use host networking; the agent connects
+# to Milvus via MILVUS_ADDR=localhost:19530 and to llama-server via LLAMA_URL.
+
 services:
   ua:
     build:
@@ -19,10 +24,85 @@ services:
       - LLAMA_URL=http://localhost:8080
       - WORKDIR=/home/app/.micro-agent/workdir
       - MEMORY_DB=/home/app/.micro-agent/mem.db
+      - MILVUS_ADDR=localhost:19530
     volumes:
       - ${HOME}/.micro-agent:/home/app/.micro-agent
       - ${HOME}/.micro-agent/config.json:/home/app/.micro-agent/config.json:ro
       - ${HOME}/.micro-agent/SYSTEM.md:/home/app/.micro-agent/SYSTEM.md:ro
     stdin_open: true
     tty: true
+    depends_on:
+      standalone:
+        condition: service_healthy
     network_mode: host
+
+  # --- Milvus standalone stack ---
+  etcd:
+    container_name: milvus-etcd
+    image: quay.io/coreos/etcd:v3.5.25
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+      - ETCD_SNAPSHOT_COUNT=50000
+    volumes:
+      - milvus-etcd:/etcd
+    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    network_mode: host
+
+  minio:
+    container_name: milvus-minio
+    image: minio/minio:RELEASE.2024-05-28T17-19-04Z
+    environment:
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+    ports:
+      - "9001:9001"
+      - "9000:9000"
+    volumes:
+      - milvus-minio:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    network_mode: host
+
+  standalone:
+    container_name: milvus-standalone
+    image: milvusdb/milvus:v2.6.12
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      MINIO_REGION: us-east-1
+      ETCD_ENDPOINTS: localhost:2379
+      MINIO_ADDRESS: localhost:9000
+    volumes:
+      - milvus-data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 90s
+      timeout: 20s
+      retries: 3
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    network_mode: host
+
+volumes:
+  milvus-etcd:
+  milvus-minio:
+  milvus-data:

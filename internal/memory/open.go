@@ -1,21 +1,40 @@
 package memory
 
 import (
+	"context"
 	"fmt"
-	"os"
-	"path/filepath"
+
+	"github.com/milvus-io/milvus-sdk-go/v2/client"
+
+	"offdev/micro-agent-go/internal/config"
+	"offdev/micro-agent-go/internal/core"
 )
 
-// OpenStore creates the parent directory of path (if needed), then opens a SQLiteStore.
-// path must be an absolute or expanded path (e.g. from config); ~ is not expanded here.
-// Caller is responsible for ensuring the process can write to the parent directory.
-func OpenStore(path string, embed EmbedFunc) (*SQLiteStore, error) {
-	if path == "" {
-		return nil, fmt.Errorf("memory: path is empty")
+// OpenStore constructs a Milvus-backed core.MemoryStore using connection details from cfg.
+// When embed is nil, long-term memory is disabled and (nil, nil) is returned.
+func OpenStore(cfg config.Config, embed EmbedFunc) (core.MemoryStore, error) {
+	if embed == nil {
+		return nil, nil
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("memory: mkdir %s: %w", dir, err)
+	if cfg.MilvusAddr == "" {
+		return nil, fmt.Errorf("memory: MilvusAddr is empty")
 	}
-	return NewSQLiteStore(path, embed)
+
+	ctx := context.Background()
+	cli, err := client.NewClient(ctx, client.Config{
+		Address:  cfg.MilvusAddr,
+		Username: cfg.MilvusUsername,
+		Password: cfg.MilvusPassword,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("memory: connect milvus: %w", err)
+	}
+
+	store, err := newMilvusStore(ctx, cli, cfg.MilvusDBName, cfg.MilvusCollection, embed)
+	if err != nil {
+		_ = cli.Close()
+		return nil, err
+	}
+	return store, nil
 }
+

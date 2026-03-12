@@ -16,13 +16,19 @@
     "port": 8080
   },
   "memory": {
-    "backend": "sqlite",
-    "path": "~/.micro-agent/mem.db"
+    "backend": "milvus",
+    "path": "~/.micro-agent/mem.db",
+    "embed": true,
+    "milvus_addr": "localhost:19530",
+    "milvus_username": "",
+    "milvus_password": "",
+    "milvus_db": "",
+    "milvus_collection": "memories"
   },
   "channels": {
     "telegram": {
       "token": "",
-      "chat_id":
+      "chat_id": 0
     },
     "cron": {
       "enabled": false,

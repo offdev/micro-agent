@@ -65,8 +65,13 @@ Env always overrides the config file. Common variables:
 | `AGENT_MAX_TOKENS` | Max tokens per call | `8192` |
 | `AGENT_MAX_MESSAGES` | Max messages per session (0 = unlimited) | `0` |
 | `WORKDIR` | Working directory | `~/.micro-agent/workdir` |
-| `MEMORY_DB` | SQLite memory DB path | `~/.micro-agent/mem.db` |
-| `MEMORY_EMBED` | Use embeddings for semantic search (requires backend `/v1/embeddings`) | `true` |
+| `MEMORY_DB` | SQLite DB path used only by the cron channel for tick persistence | `~/.micro-agent/mem.db` |
+| `MEMORY_EMBED` | Enable Milvus-backed semantic memory (requires backend `/v1/embeddings`) | `true` |
+| `MILVUS_ADDR` | Milvus endpoint (host:port) for long-term memory | `localhost:19530` |
+| `MILVUS_USERNAME` | Optional Milvus username | — |
+| `MILVUS_PASSWORD` | Optional Milvus password | — |
+| `MILVUS_DB` | Optional Milvus logical database name | — |
+| `MILVUS_COLLECTION` | Milvus collection name for memories | `memories` |
 | `LOG_FILE` | Log file path | `~/.micro-agent/ua.log` |
 | `COMPACTION_STRATEGY` | `truncate` or `summarize` | `truncate` |
 | `COMPACTION_THRESHOLD` | Token threshold for summarization | `0.75 * AGENT_MAX_TOKENS` |
@@ -82,7 +87,7 @@ Env always overrides the config file. Common variables:
 
 ## Resolved Config struct
 
-`config.Load()` returns a single `Config` struct used by `internal/app` and `cmd/ua`. All paths are expanded; durations are parsed. No consumer code needs to know about the nested file shape.
+`config.Load()` returns a single `Config` struct used by `internal/app` and `cmd/ua`. All paths are expanded; durations are parsed. No consumer code needs to know about the nested file shape. Milvus connection fields (`MilvusAddr`, `MilvusUsername`, `MilvusPassword`, `MilvusDBName`, `MilvusCollection`) are resolved from the `memory` section and corresponding env vars.
 
 ---
 
@@ -94,4 +99,4 @@ The agent can run in Docker; llama-server is **not** in the same compose. It mus
 docker compose -f deploy/docker-compose.yml up --build
 ```
 
-Set `LLAMA_URL` so the agent reaches llama-server (e.g. `http://host.docker.internal:8080` when llama-server runs on the host). The compose file mounts volumes for workdir and memory DB; `WORKDIR` and `MEMORY_DB` are set in the service environment. See `deploy/docker-compose.yml` and `deploy/Dockerfile`.
+Set `LLAMA_URL` so the agent reaches llama-server (e.g. `http://host.docker.internal:8080` when llama-server runs on the host). The compose file mounts volumes for workdir and (optional) cron tick DB; `WORKDIR` and `MEMORY_DB` are set in the service environment. **Milvus standalone** is included in the same compose (etcd, minio, standalone); the agent service has `MILVUS_ADDR=standalone:19530` and starts after Milvus is healthy. See `docker-compose.yml` and `deploy/Dockerfile`.
