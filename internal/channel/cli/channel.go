@@ -108,6 +108,7 @@ func (c *Channel) Receive(ctx context.Context) (*channel.InboundMessage, error) 
 func (c *Channel) Send(_ context.Context, msg *channel.OutboundMessage) error {
 	defer func() { c.respDone <- struct{}{} }()
 	fmt.Print(ansiWhite, msg.Content, ansiReset, "\n")
+	os.Stdout.Sync()
 	return nil
 }
 
@@ -125,6 +126,7 @@ func (c *Channel) StreamChunks(ctx context.Context, chunks <-chan channel.Stream
 		case chunk, ok := <-chunks:
 			if !ok {
 				fmt.Print(ansiReset, "\n")
+				os.Stdout.Sync()
 				return nil
 			}
 			if chunk.Thinking {
