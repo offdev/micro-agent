@@ -314,13 +314,9 @@ func processMessage(
 	}
 }
 
-// outboundMsg builds an OutboundMessage for env. Telegram gets ParseMode "HTML" so messages use parse_mode.
+// outboundMsg builds an OutboundMessage for env. Telegram parse_mode is chosen from content (ChooseParseMode).
 func outboundMsg(env inboundEnvelope, content string) *channel.OutboundMessage {
-	msg := &channel.OutboundMessage{SessionID: env.msg.SessionID, Content: content}
-	if env.ch.ID() == "telegram" {
-		msg.ParseMode = "HTML"
-	}
-	return msg
+	return &channel.OutboundMessage{SessionID: env.msg.SessionID, Content: content}
 }
 
 func runSummarizeCompaction(ctx context.Context, supervisor *multiagent.Supervisor, result *core.Conversation) *core.Conversation {

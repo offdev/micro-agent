@@ -113,11 +113,15 @@ func (t *telegramSendTool) Execute(ctx context.Context, params json.RawMessage) 
 	if runes := []rune(text); len(runes) > telegramMaxMsg {
 		text = string(runes[:telegramMaxMsg-1]) + "…"
 	}
-
+	parseMode := telegram.ChooseParseMode(text)
+	if parseMode == "Markdown" && telegram.HasUnsupportedMarkdown(text) {
+		text = telegram.MarkdownToHTML(text)
+		parseMode = "HTML"
+	}
 	body, err := json.Marshal(telegramSendReq{
 		ChatID:    chatID,
 		Text:      text,
-		ParseMode: telegram.ChooseParseMode(text),
+		ParseMode: parseMode,
 	})
 	if err != nil {
 		return "", fmt.Errorf("telegram_send: marshal: %w", err)

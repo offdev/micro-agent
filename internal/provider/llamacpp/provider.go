@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 
 	"offdev/micro-agent-go/internal/core"
@@ -99,14 +100,16 @@ func (c *oaiContent) String() string {
 }
 
 type oaiMessage struct {
-	Role       string        `json:"role"`
-	Content    *oaiContent   `json:"content"`
-	ToolCalls  []oaiToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string        `json:"tool_call_id,omitempty"`
-	Name       string        `json:"name,omitempty"`
+	Role              string        `json:"role"`
+	Content           *oaiContent   `json:"content"`
+	ReasoningContent  *oaiContent   `json:"reasoning_content,omitempty"`
+	ToolCalls         []oaiToolCall `json:"tool_calls,omitempty"`
+	ToolCallID        string        `json:"tool_call_id,omitempty"`
+	Name              string        `json:"name,omitempty"`
 }
 
 type oaiToolCall struct {
+	Index    int         `json:"index"`
 	ID       string      `json:"id"`
 	Type     string      `json:"type"`
 	Function oaiFunction `json:"function"`
@@ -222,6 +225,25 @@ func (p *Provider) Stream(ctx context.Context, req *core.CompletionRequest) (<-c
 		defer close(ch)
 		defer httpResp.Body.Close()
 
+		var accumulatedContent strings.Builder
+		var accumulatedToolCalls []core.ToolCall
+		toolCallByIndex := make(map[int]*core.ToolCall)
+
+		flushToolCalls := func() {
+			if len(toolCallByIndex) == 0 {
+				return
+			}
+			indices := make([]int, 0, len(toolCallByIndex))
+			for i := range toolCallByIndex {
+				indices = append(indices, i)
+			}
+			sort.Ints(indices)
+			for _, i := range indices {
+				accumulatedToolCalls = append(accumulatedToolCalls, *toolCallByIndex[i])
+			}
+			toolCallByIndex = make(map[int]*core.ToolCall)
+		}
+
 		scanner := bufio.NewScanner(httpResp.Body)
 		for scanner.Scan() {
 			line := scanner.Text()
@@ -230,8 +252,13 @@ func (p *Provider) Stream(ctx context.Context, req *core.CompletionRequest) (<-c
 			}
 			data := strings.TrimPrefix(line, "data: ")
 			if data == "[DONE]" {
+				flushToolCalls()
+				final := &core.Response{
+					Content:   accumulatedContent.String(),
+					ToolCalls: accumulatedToolCalls,
+				}
 				select {
-				case ch <- core.Delta{Done: true}:
+				case ch <- core.Delta{Done: true, Final: final}:
 				case <-ctx.Done():
 				}
 				return
@@ -245,18 +272,57 @@ func (p *Provider) Stream(ctx context.Context, req *core.CompletionRequest) (<-c
 				continue
 			}
 			delta := chunk.Choices[0].Delta
-			var content string
+
+			if delta.ReasoningContent != nil {
+				reasoning := delta.ReasoningContent.String()
+				if reasoning != "" {
+					select {
+					case ch <- core.Delta{Content: reasoning, Thinking: true}:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}
 			if delta.Content != nil {
-				content = delta.Content.String()
+				content := delta.Content.String()
+				if content != "" {
+					accumulatedContent.WriteString(content)
+					select {
+					case ch <- core.Delta{Content: content, Thinking: false}:
+					case <-ctx.Done():
+						return
+					}
+				}
 			}
-			if content == "" {
-				continue
+			for _, tc := range delta.ToolCalls {
+				idx := tc.Index
+				if tc.ID != "" || tc.Function.Name != "" || tc.Function.Arguments != "" {
+					if toolCallByIndex[idx] == nil {
+						toolCallByIndex[idx] = &core.ToolCall{}
+					}
+					if tc.ID != "" {
+						toolCallByIndex[idx].ID = tc.ID
+					}
+					if tc.Function.Name != "" {
+						toolCallByIndex[idx].Name = tc.Function.Name
+					}
+					if tc.Function.Arguments != "" {
+						// Streamed arguments are incremental; append to existing.
+						existing := toolCallByIndex[idx].Params
+						toolCallByIndex[idx].Params = append(existing, []byte(tc.Function.Arguments)...)
+					}
+				}
 			}
-			select {
-			case ch <- core.Delta{Content: content}:
-			case <-ctx.Done():
-				return
-			}
+		}
+		// Stream ended without [DONE]; send final delta with what we have.
+		flushToolCalls()
+		final := &core.Response{
+			Content:   accumulatedContent.String(),
+			ToolCalls: accumulatedToolCalls,
+		}
+		select {
+		case ch <- core.Delta{Done: true, Final: final}:
+		case <-ctx.Done():
 		}
 	}()
 

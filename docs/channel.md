@@ -115,8 +115,11 @@ successful response to prevent re-delivery.
 
 **Send:** Calls `POST https://api.telegram.org/bot<token>/sendMessage`. Content is truncated to
 4096 Unicode code points (Telegram's limit) if necessary. `parse_mode` is chosen per message from
-the content (HTML if tags are present, else Markdown if markdown patterns are present, else plain);
-`OutboundMessage.ParseMode` is ignored. Content is sent as-is (no escaping).
+the content (HTML if tags are present, else Markdown if markdown patterns are present, else plain).
+Because Telegram legacy Markdown uses single `*` for bold and does not support ATX headings (`##`),
+content that contains `**bold**` or `#`/`##` headings is converted to HTML (e.g. `<b>…</b>`) and sent
+with `parse_mode` HTML so it renders correctly. `OutboundMessage.ParseMode` is ignored. Content is
+sent as-is except when that conversion is applied (then it is escaped for HTML).
 
 **SendTyping:** Calls `sendChatAction` with action `typing` for the given session (chat) ID.
 
