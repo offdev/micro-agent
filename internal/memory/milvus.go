@@ -156,7 +156,10 @@ func ensureCollection(ctx context.Context, cli milvusClient, collection string, 
 		return fmt.Errorf("memory: create collection %q: %w", collection, err)
 	}
 
-	index := entity.NewGenericIndex("idx_embedding", entity.Flat, nil)
+	index, err := entity.NewIndexFlat(entity.COSINE)
+	if err != nil {
+		return fmt.Errorf("memory: create index on %q: %w", fieldEmbedding, err)
+	}
 	if err := cli.CreateIndex(ctx, collection, fieldEmbedding, index, false); err != nil {
 		return fmt.Errorf("memory: create index on %q: %w", fieldEmbedding, err)
 	}

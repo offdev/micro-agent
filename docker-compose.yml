@@ -50,7 +50,7 @@ services:
       - ETCD_SNAPSHOT_COUNT=50000
     volumes:
       - milvus-etcd:/etcd
-    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    command: etcd -advertise-client-urls=http://localhost:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
     healthcheck:
       test: ["CMD", "etcdctl", "endpoint", "health"]
       interval: 30s
@@ -119,6 +119,15 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+    network_mode: host
+
+  # Attu web UI for Milvus. Open http://localhost:8000 in your browser (Attu listens on port 3000 in the container).
+  attu:
+    container_name: milvus-attu
+    image: zilliz/attu:v2.6
+    environment:
+      - MILVUS_URL=localhost:19530
+      - SERVER_PORT=8000
     network_mode: host
 
 volumes:
