@@ -24,6 +24,7 @@ type Config struct {
 	ShellExec           bool
 	Workdir             string
 	MemoryDB            string
+	MemoryEmbed         bool
 	BraveAPIKey         string
 	LogFile             string
 	TelegramToken       string
@@ -63,6 +64,7 @@ type llamacppSection struct {
 type memorySection struct {
 	Backend string `json:"backend"`
 	Path    string `json:"path"`
+	Embed   *bool  `json:"embed"`
 }
 
 type channelsSection struct {
@@ -136,6 +138,11 @@ func resolve(fc fileConfig) Config {
 
 	workdir := expandPath(envOr("WORKDIR", strOr(def.Workdir, "~/.micro-agent/workdir")))
 	memoryDB := expandPath(envOr("MEMORY_DB", memPath))
+	memoryEmbedDefault := true
+	if fc.Memory != nil && fc.Memory.Embed != nil {
+		memoryEmbedDefault = *fc.Memory.Embed
+	}
+	memoryEmbed := envBool("MEMORY_EMBED", memoryEmbedDefault)
 
 	braveAPIKey := ""
 	if fc.Tools != nil {
@@ -177,6 +184,7 @@ func resolve(fc fileConfig) Config {
 		ShellExec:           shellExec,
 		Workdir:             workdir,
 		MemoryDB:            memoryDB,
+		MemoryEmbed:         memoryEmbed,
 		BraveAPIKey:         braveAPIKey,
 		LogFile:             logFile,
 		TelegramToken:       telegramToken,

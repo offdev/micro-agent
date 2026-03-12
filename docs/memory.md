@@ -1,7 +1,7 @@
 # memory — Session and Long-Term Memory
 
 **Package path:** `offdev/micro-agent-go/internal/memory`  
-**Last updated:** 2026-03-11  
+**Last updated:** 2026-03-12  
 **Milestone:** 1 (Foundation), 4 (Context & Memory)
 
 ---
@@ -87,10 +87,10 @@ store, err := memory.NewSQLiteStore(
 )
 ```
 
-The application uses `memory.OpenStore(path, embed)` to create the parent directory (if needed) and then open the store; use `OpenStore` when the path may not yet exist.
+The application uses `memory.OpenStore(path, embed)` to create the parent directory (if needed) and then open the store; use `OpenStore` when the path may not yet exist. Embeddings are **enabled by default** when the provider supplies `Embed`; set `MEMORY_EMBED=false` or `memory.embed: false` in config to disable (e.g. when the backend does not support `/v1/embeddings`).
 
-Pass `nil` as the `EmbedFunc` to operate without vector search. In that mode, `Search` falls
-back to SQLite `LIKE` substring matching ordered by recency.
+Pass `nil` as the `EmbedFunc` to operate without vector search. In that mode, `Search` uses
+SQLite FTS5 full-text search when available, falling back to `LIKE` substring matching ordered by recency.
 
 ### Vector Search
 
@@ -106,6 +106,12 @@ with a proper ANN index is deferred to a later milestone.
 **Note on sqlite-vss:** The PRD references `sqlite-vss`, a C extension incompatible with the
 pure-Go build constraint. The in-process cosine similarity approach preserves the same interface
 contract; the implementation can be swapped without API changes.
+
+### Tag filtering
+
+`Search(ctx, query, topK, opts)` accepts optional `*core.SearchOptions`. When `opts.TagsInclude` is
+non-empty, results are restricted to memories that have at least one of those tags (stored in the
+`tags` JSON array). The `memory_search` tool exposes this via an optional `tags` parameter.
 
 ### EmbedFunc
 

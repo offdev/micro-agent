@@ -145,10 +145,14 @@ accumulated response so the agent can append the assistant message without a sep
 ### MemoryStore
 
 ```go
+type SearchOptions struct {
+    TagsInclude []string  // optional: restrict to entries with at least one of these tags
+}
+
 type MemoryStore interface {
     Save(ctx context.Context, key string, value Memory) error
     Get(ctx context.Context, key string) (*Memory, error)
-    Search(ctx context.Context, query string, topK int) ([]Memory, error)
+    Search(ctx context.Context, query string, topK int, opts *SearchOptions) ([]Memory, error)
     Delete(ctx context.Context, key string) error
 }
 ```

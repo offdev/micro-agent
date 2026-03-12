@@ -27,6 +27,12 @@ type Memory struct {
 	AgentID string
 }
 
+// SearchOptions optionally narrows Search results. Nil means no filtering.
+type SearchOptions struct {
+	// TagsInclude restricts results to entries that have at least one of these tags. Empty or nil = no tag filter.
+	TagsInclude []string
+}
+
 // MemoryStore is the interface for long-term persistent memory.
 // Implementations must be safe for concurrent use.
 type MemoryStore interface {
@@ -36,10 +42,10 @@ type MemoryStore interface {
 	// Get retrieves a memory entry by exact key. Returns nil, nil when not found.
 	Get(ctx context.Context, key string) (*Memory, error)
 
-	// Search returns up to topK memory entries most relevant to query.
+	// Search returns up to topK memory entries most relevant to query. opts may be nil (no filter).
 	// When the store has an embedding function, relevance is cosine similarity.
 	// Without one, relevance is SQLite full-text substring match.
-	Search(ctx context.Context, query string, topK int) ([]Memory, error)
+	Search(ctx context.Context, query string, topK int, opts *SearchOptions) ([]Memory, error)
 
 	// Delete removes a memory entry by key. No-op when the key does not exist.
 	Delete(ctx context.Context, key string) error

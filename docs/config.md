@@ -1,7 +1,7 @@
 # Configuration
 
 **Package:** `internal/config`  
-**Last updated:** 2026-03-11  
+**Last updated:** 2026-03-12  
 **Milestone:** 5 (JSON config & Docker)
 
 ---
@@ -18,7 +18,7 @@ Configuration is loaded from a JSON file and environment variables. **Environmen
 |---------------|-------------|
 | `default` | Provider, model, base_url, max_tokens, workdir, log_file, compaction, shell_exec |
 | `llamacpp` | host, port — used to build base URL when `default.base_url` is absent |
-| `memory` | backend, path — long-term memory DB path |
+| `memory` | backend, path, embed — long-term memory DB path and whether to use embeddings (default true) |
 | `channels` | telegram (token, chat_id), cron (enabled, interval, heartbeat_file) |
 | `tools` | brave_api_key |
 
@@ -42,7 +42,7 @@ See `examples/config.json` for a full valid example. Minimal:
     "log_file": "~/.micro-agent/ua.log"
   },
   "llamacpp": { "host": "127.0.0.1", "port": 8080 },
-  "memory": { "backend": "sqlite", "path": "~/.micro-agent/mem.db" },
+  "memory": { "backend": "sqlite", "path": "~/.micro-agent/mem.db", "embed": true },
   "channels": {
     "telegram": { "token": "", "chat_id": 0 },
     "cron": { "enabled": false, "interval": "1m", "heartbeat_file": "HEARTBEAT.md" }
@@ -66,6 +66,7 @@ Env always overrides the config file. Common variables:
 | `AGENT_MAX_MESSAGES` | Max messages per session (0 = unlimited) | `0` |
 | `WORKDIR` | Working directory | `~/.micro-agent/workdir` |
 | `MEMORY_DB` | SQLite memory DB path | `~/.micro-agent/mem.db` |
+| `MEMORY_EMBED` | Use embeddings for semantic search (requires backend `/v1/embeddings`) | `true` |
 | `LOG_FILE` | Log file path | `~/.micro-agent/ua.log` |
 | `COMPACTION_STRATEGY` | `truncate` or `summarize` | `truncate` |
 | `COMPACTION_THRESHOLD` | Token threshold for summarization | `0.75 * AGENT_MAX_TOKENS` |

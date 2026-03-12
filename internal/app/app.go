@@ -57,7 +57,11 @@ func Run(
 		provider.SetTraceLogger(log)
 	}
 
-	memDB, err := memory.OpenStore(cfg.MemoryDB, provider.Embed)
+	var embed memory.EmbedFunc
+	if cfg.MemoryEmbed {
+		embed = provider.Embed
+	}
+	memDB, err := memory.OpenStore(cfg.MemoryDB, embed)
 	if err != nil {
 		slog.Warn("long-term memory unavailable", "err", err)
 	}
