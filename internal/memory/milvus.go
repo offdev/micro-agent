@@ -412,4 +412,3 @@ func escapeString(s string) string {
 	}
 	return string(buf)
 }
-

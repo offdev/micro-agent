@@ -100,12 +100,12 @@ func (c *oaiContent) String() string {
 }
 
 type oaiMessage struct {
-	Role              string        `json:"role"`
-	Content           *oaiContent   `json:"content"`
-	ReasoningContent  *oaiContent   `json:"reasoning_content,omitempty"`
-	ToolCalls         []oaiToolCall `json:"tool_calls,omitempty"`
-	ToolCallID        string        `json:"tool_call_id,omitempty"`
-	Name              string        `json:"name,omitempty"`
+	Role             string        `json:"role"`
+	Content          *oaiContent   `json:"content"`
+	ReasoningContent *oaiContent   `json:"reasoning_content,omitempty"`
+	ToolCalls        []oaiToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string        `json:"tool_call_id,omitempty"`
+	Name             string        `json:"name,omitempty"`
 }
 
 type oaiToolCall struct {
