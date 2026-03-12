@@ -110,6 +110,34 @@ tools.NewRunTests()
 
 ---
 
+## Browserless Browsing Tools
+
+When a Browserless Chromium service is available (see `BROWSERLESS_URL` / `tools.browserless_url` in config), the agent can use full browser-based fetching and screenshots.
+
+### browser_content
+
+Fetches fully rendered page content via Browserless, including JavaScript-rendered text.
+
+```json
+{ "url": "https://example.com" }
+```
+
+Returns plain text extracted from the rendered HTML, truncated to the same length as `web_fetch`. Use this for JS-heavy or interactive sites where `web_fetch` may miss content.
+
+### browser_screenshot
+
+Captures a PNG screenshot of a page via Browserless.
+
+```json
+{ "url": "https://example.com", "full_page": true }
+```
+
+Returns a `data:image/png;base64,...` string. Use `full_page=true` for a full scrollable page; otherwise only the viewport is captured.
+
+If `BROWSERLESS_URL` is unset or the Browserless service is unreachable, both tools fail fast with a clear error and the agent can fall back to `web_fetch`.
+
+---
+
 ## Messaging Tools
 
 ### telegram_send

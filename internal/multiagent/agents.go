@@ -42,17 +42,20 @@ func NewShellAgent(model core.ModelConfig) *core.Agent {
 }
 
 // NewResearchAgent returns a sub-agent specialised for web research.
-// searchBackend must be non-nil; use tools.NewBraveBackend or tools.NewSerpAPIBackend.
-func NewResearchAgent(model core.ModelConfig, searchBackend tools.SearchBackend) *core.Agent {
+// browserlessURL is the base URL for the Browserless service (may be empty to disable).
+func NewResearchAgent(model core.ModelConfig, browserlessURL string) *core.Agent {
 	return &core.Agent{
 		ID: "research",
-		Instructions: "You are a research assistant. Use web_search to find relevant sources, " +
-			"then web_fetch to read them in depth. Synthesise findings into concise, factual answers. " +
-			"Always cite sources. Prefer primary sources over aggregators.",
+		Instructions: "You are a research assistant. Use browser_search to find relevant sources, " +
+			"then web_fetch or browser_content to read them in depth (browser_content for JavaScript-heavy or interactive sites). " +
+			"Use browser_screenshot when a visual snapshot of a page is helpful. " +
+			"Synthesise findings into concise, factual answers and always cite sources.",
 		Model: model,
 		Tools: []core.Tool{
-			tools.NewWebSearch(searchBackend),
+			tools.NewBrowserSearch(),
 			tools.NewWebFetch(),
+			tools.NewBrowserContent(browserlessURL),
+			tools.NewBrowserScreenshot(browserlessURL),
 		},
 	}
 }

@@ -184,10 +184,14 @@ func toolSummary(call ToolCall) string {
 		return kv("query", str("query"))
 	case "memory_delete":
 		return kv("key", str("key"))
-	case "web_search":
-		return kv("query", str("query"))
 	case "web_fetch":
 		return kv("url", str("url"))
+	case "browser_search":
+		return kv("query", str("query"))
+	case "browser_content":
+		return kv("url", str("url"))
+	case "browser_screenshot":
+		return kv("url", str("url"), "full_page", str("full_page"))
 	case "spawn_agent":
 		return kv("agent", str("agent"), "task", truncate(str("task"), 80))
 	default:

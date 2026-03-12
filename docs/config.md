@@ -20,7 +20,7 @@ Configuration is loaded from a JSON file and environment variables. **Environmen
 | `llamacpp` | host, port — used to build base URL when `default.base_url` is absent |
 | `memory` | backend, path, embed — long-term memory DB path and whether to use embeddings (default true) |
 | `channels` | telegram (token, chat_id), cron (enabled, interval, heartbeat_file) |
-| `tools` | brave_api_key |
+| `tools` | browserless_url |
 
 **Base URL:** `default.base_url` wins if set. Otherwise `llamacpp.host` + `llamacpp.port` are used (default host `127.0.0.1`, port `8080`). The env var `LLAMA_URL` overrides any file value.
 
@@ -47,7 +47,7 @@ See `examples/config.json` for a full valid example. Minimal:
     "telegram": { "token": "", "chat_id": 0 },
     "cron": { "enabled": false, "interval": "1m", "heartbeat_file": "HEARTBEAT.md" }
   },
-  "tools": { "brave_api_key": "" }
+  "tools": { "browserless_url": "" }
 }
 ```
 
@@ -76,7 +76,7 @@ Env always overrides the config file. Common variables:
 | `COMPACTION_STRATEGY` | `truncate` or `summarize` | `truncate` |
 | `COMPACTION_THRESHOLD` | Token threshold for summarization | `0.75 * AGENT_MAX_TOKENS` |
 | `SHELL_EXEC` | Enable shell_exec tool | `false` |
-| `BRAVE_API_KEY` | Brave Search API key (enables web_search) | — |
+| `BROWSERLESS_URL` | Browserless Chromium base URL (e.g. `http://localhost:3000`) used by browser_content, browser_screenshot, and browser_search tools | — |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token (enables Telegram channel) | — |
 | `TELEGRAM_CHAT_ID` | Default chat ID for telegram_send | `0` |
 | `CRON_ENABLED` | Enable cron/heartbeat channel | `false` |

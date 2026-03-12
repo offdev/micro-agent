@@ -13,6 +13,9 @@
 # Milvus standalone (https://milvus.io/docs/install_standalone-docker.md):
 # etcd + minio + standalone. All services use host networking; the agent connects
 # to Milvus via MILVUS_ADDR=localhost:19530 and to llama-server via LLAMA_URL.
+# Browserless (https://github.com/browserless/browserless) is an optional
+# Chromium sidecar for full-page JS rendering and screenshots, exposed on
+# http://localhost:3000 by default.
 
 services:
   ua:
@@ -100,6 +103,22 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+    network_mode: host
+
+  # Browserless Chromium sidecar for full-page JS rendering and screenshots.
+  # The agent talks to it via BROWSERLESS_URL=http://localhost:3000.
+  browserless:
+    container_name: browserless-chromium
+    image: ghcr.io/browserless/chromium
+    environment:
+      - PORT=3000
+      - CONCURRENT=10
+      - MAX_QUEUE_LENGTH=50
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
     network_mode: host
 
 volumes:

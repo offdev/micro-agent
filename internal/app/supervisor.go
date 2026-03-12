@@ -51,7 +51,6 @@ func buildSupervisor(
 		tools.NewReadFile(),
 		tools.NewListDir(),
 		//tools.NewShellExec(cfg.ShellExec),
-		//tools.NewWebFetch(),
 	}
 	if mem != nil {
 		supervisorTools = append(supervisorTools,
@@ -60,11 +59,12 @@ func buildSupervisor(
 			tools.NewMemoryDelete(mem),
 		)
 	}
-	if cfg.BraveAPIKey != "" {
-		supervisorTools = append(supervisorTools,
-			tools.NewWebSearch(tools.NewBraveBackend(cfg.BraveAPIKey)),
-		)
-	}
+	supervisorTools = append(supervisorTools,
+		tools.NewBrowserSearch(),
+		tools.NewWebFetch(),
+		tools.NewBrowserContent(cfg.BrowserlessURL),
+		tools.NewBrowserScreenshot(cfg.BrowserlessURL),
+	)
 	if cfg.TelegramToken != "" {
 		supervisorTools = append(supervisorTools,
 			tools.NewTelegramSend(cfg.TelegramToken, cfg.TelegramChatID),
@@ -94,9 +94,6 @@ func buildSupervisor(
 	}
 
 	pool := multiagent.NewPool()
-	if cfg.BraveAPIKey != "" {
-		pool.Register("research", multiagent.NewResearchAgent(model, tools.NewBraveBackend(cfg.BraveAPIKey)))
-	}
 
 	routerRules := map[string][]string{}
 	return multiagent.New(supervisorAgent, pool, multiagent.NewKeywordRouter(routerRules))

@@ -37,6 +37,6 @@
     }
   },
   "tools": {
-    "brave_api_key": ""
+    "browserless_url": "http://localhost:3000"
   }
 }

@@ -108,20 +108,20 @@ Sub-agent results are delivered via a Go channel:
 ```go
 func NewCodeAgent(model core.ModelConfig) *core.Agent
 func NewShellAgent(model core.ModelConfig) *core.Agent
-func NewResearchAgent(model core.ModelConfig, searchBackend tools.SearchBackend) *core.Agent
+func NewResearchAgent(model core.ModelConfig, searchBackend tools.SearchBackend, browserlessURL string) *core.Agent
 func NewWriteAgent(model core.ModelConfig) *core.Agent
 func NewDataAgent(model core.ModelConfig) *core.Agent
 ```
 
 Each returns a `*core.Agent` with a domain-specific system prompt and a minimal tool set:
 
-| Agent     | Tools                                            |
-|-----------|--------------------------------------------------|
-| `code`    | read_file, write_file, edit_file, list_dir, run_tests |
-| `shell`   | shell_exec (enabled), read_file, list_dir        |
-| `research`| web_search, web_fetch                            |
-| `write`   | read_file, write_file, edit_file                 |
-| `data`    | read_file, write_file, shell_exec (enabled)      |
+| Agent     | Tools                                                                           |
+|-----------|---------------------------------------------------------------------------------|
+| `code`    | read_file, write_file, edit_file, list_dir, run_tests                          |
+| `shell`   | shell_exec (enabled), read_file, list_dir                                      |
+| `research`| browser_search, web_fetch, browser_content, browser_screenshot                 |
+| `write`   | read_file, write_file, edit_file                                               |
+| `data`    | read_file, write_file, shell_exec (enabled)                                    |
 
 ---
 
@@ -250,19 +250,13 @@ Wire with `tools.NewMemorySave(store)` etc., where `store` is a `core.MemoryStor
 
 ### Web Tools (`internal/tools/search.go`, `web_fetch.go`)
 
-| Tool name    | Description                          | Required params  |
-|--------------|--------------------------------------|------------------|
-| `web_search` | Web search via Brave or SerpAPI      | `query`          |
-| `web_fetch`  | Fetch URL, extract plain text        | `url`            |
+| Tool name       | Description                                       | Required params  |
+|-----------------|---------------------------------------------------|------------------|
+| `browser_search`| Web search via DuckDuckGo HTML results (no API)   | `query`          |
+| `web_fetch`     | Fetch URL, extract plain text                     | `url`            |
 
-Configure search backend:
-```go
-backend := tools.NewBraveBackend(os.Getenv("BRAVE_API_KEY"))
-// or
-backend := tools.NewSerpAPIBackend(os.Getenv("SERPAPI_KEY"))
-tool := tools.NewWebSearch(backend)
-```
-
+`browser_search` scrapes DuckDuckGo's normal HTML search results (not an API)
+and returns the top N results as `[index] title\nurl\nsnippet` lines.
 `web_fetch` strips HTML tags and truncates output at 10 000 characters.
 
 ### run_tests (`internal/tools/run_tests.go`)

@@ -30,7 +30,7 @@ type Config struct {
 	MilvusPassword      string
 	MilvusDBName        string
 	MilvusCollection    string
-	BraveAPIKey         string
+	BrowserlessURL      string
 	LogFile             string
 	TelegramToken       string
 	TelegramChatID      int64
@@ -94,7 +94,7 @@ type cronSection struct {
 }
 
 type toolsSection struct {
-	BraveAPIKey string `json:"brave_api_key"`
+	BrowserlessURL string `json:"browserless_url"`
 }
 
 // Load reads the config file (if present) and overlays environment variables.
@@ -168,11 +168,11 @@ func resolve(fc fileConfig) Config {
 	milvusDB = envOr("MILVUS_DB", milvusDB)
 	milvusColl = envOr("MILVUS_COLLECTION", milvusColl)
 
-	braveAPIKey := ""
+	browserlessURL := ""
 	if fc.Tools != nil {
-		braveAPIKey = fc.Tools.BraveAPIKey
+		browserlessURL = fc.Tools.BrowserlessURL
 	}
-	braveAPIKey = envOr("BRAVE_API_KEY", braveAPIKey)
+	browserlessURL = envOr("BROWSERLESS_URL", browserlessURL)
 
 	model := envOr("AGENT_MODEL", strOr(def.Model, "default"))
 	shellExec := envBool("SHELL_EXEC", boolPtrOr(def.ShellExec, false))
@@ -214,7 +214,7 @@ func resolve(fc fileConfig) Config {
 		MilvusPassword:      milvusPass,
 		MilvusDBName:        milvusDB,
 		MilvusCollection:    milvusColl,
-		BraveAPIKey:         braveAPIKey,
+		BrowserlessURL:      browserlessURL,
 		LogFile:             logFile,
 		TelegramToken:       telegramToken,
 		TelegramChatID:      telegramChatID,
