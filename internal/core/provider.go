@@ -51,11 +51,23 @@ type Response struct {
 
 // Delta is a single chunk delivered by a streaming completion.
 type Delta struct {
-	// Content is the incremental text fragment for this chunk.
+	// Content is the incremental text fragment for this chunk (thinking or main response).
 	Content string
 
 	// Done is true on the final chunk. No further chunks will follow.
 	Done bool
+
+	// Thinking is true when Content is reasoning/thinking from the model.
+	// Thinking content is for display only and must not be stored in session history.
+	// When false, Content is the main assistant reply.
+	Thinking bool
+
+	// Final is set on the chunk with Done true. It carries the accumulated
+	// response (content + tool_calls) for this turn so the agent can append
+	// the assistant message without a separate Complete call. Providers that
+	// support streaming must set Final on the last delta; nil means the
+	// provider did not supply a full response (e.g. thinking-only or legacy).
+	Final *Response
 }
 
 // ModelInfo describes a single model available from a provider.

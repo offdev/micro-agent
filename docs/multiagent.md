@@ -146,7 +146,7 @@ supervisorAgent := &core.Agent{
     Tools:        []core.Tool{/* other supervisor tools */},
 }
 supervisor := multiagent.New(supervisorAgent, pool, router)
-conv, err := supervisor.Run(ctx, core.NewConversation("session-1"))
+conv, err := supervisor.Run(ctx, core.NewConversation("session-1"), nil)
 ```
 
 ---

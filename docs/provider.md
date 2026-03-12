@@ -2,7 +2,7 @@
 
 **Package path:** `offdev/micro-agent-go/internal/provider/llamacpp`  
 **Last updated:** 2026-03-11  
-**Milestone:** 1 (Foundation)
+**Milestone:** 1 (Foundation), 6 (Thinking & Streaming)
 
 ---
 
@@ -31,12 +31,17 @@ resp, err := provider.Complete(ctx, &core.CompletionRequest{
     Temperature: 0.7,
 })
 
-// Streaming
+// Streaming (content and optional thinking)
 ch, err := provider.Stream(ctx, req)
 for delta := range ch {
     if delta.Done { break }
-    fmt.Print(delta.Content)
+    if delta.Thinking {
+        fmt.Print("[thinking] ", delta.Content)
+    } else {
+        fmt.Print(delta.Content)
+    }
 }
+// When delta.Done, delta.Final holds the accumulated Response (content + tool_calls).
 
 // Optional: trace raw response shape when parsed content/tool_calls are empty (e.g. -vvv)
 provider.SetTraceLogger(log)
@@ -66,6 +71,13 @@ array after tool-use turns; parsing both shapes ensures the agent loop continues
 (e.g. cron heartbeat with tool calls). When the server reports output tokens but parsed
 content and tool_calls are empty, trace logging (`-vvv`) can log the raw message for
 diagnostics (see `SetTraceLogger`).
+
+**Thinking / reasoning_content:** When llama-server is run with thinking models (e.g. DeepSeek R1,
+Command R7B) and `--reasoning-format deepseek` (or equivalent), the stream delta may include
+`reasoning_content` in addition to `content`. The provider emits `Delta{Thinking: true, Content: ...}`
+for reasoning fragments and `Delta{Thinking: false, Content: ...}` for the main reply. The
+final delta has `Done: true` and `Final` set with accumulated content and tool_calls. If the
+server does not send `reasoning_content`, only content deltas are emitted (no thinking).
 
 ---
 

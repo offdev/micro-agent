@@ -6,6 +6,10 @@ import (
 	"sync"
 )
 
+// StreamConsumer is called for each delta when Run uses streaming. When nil, Run uses
+// Complete only. Thinking deltas are for display only; the consumer must not persist them.
+type StreamConsumer func(d Delta)
+
 // Agent is the central unit of execution. It wraps a system prompt, a model configuration,
 // a set of tools, optional long-term memory, and a callback chain.
 //
@@ -37,14 +41,16 @@ type Agent struct {
 //
 // It prepends the system prompt (if Instructions is set and not already present), then iterates:
 //  1. BeforeLLMCall callbacks
-//  2. Provider completion call
+//  2. Provider completion (Stream when streamConsumer is non-nil, else Complete)
 //  3. AfterLLMCall callbacks
 //  4. If tool calls present: dispatch concurrently, fire per-tool callbacks, append results, continue
 //  5. If no tool calls: stop
 //
+// When streamConsumer is non-nil, Run uses Provider.Stream and invokes it for each delta;
+// only the final assistant message (from Delta.Final) is appended to the conversation.
 // Run modifies conv in place and also returns it.
 // ctx cancellation aborts the loop at the next blocking call.
-func (a *Agent) Run(ctx context.Context, conv *Conversation) (*Conversation, error) {
+func (a *Agent) Run(ctx context.Context, conv *Conversation, streamConsumer StreamConsumer) (*Conversation, error) {
 	if a.Instructions != "" {
 		if len(conv.Messages) == 0 || conv.Messages[0].Role != RoleSystem {
 			conv.Messages = append([]Message{{Role: RoleSystem, Content: a.Instructions}}, conv.Messages...)
@@ -80,7 +86,12 @@ func (a *Agent) Run(ctx context.Context, conv *Conversation) (*Conversation, err
 			Temperature: a.Model.Temperature,
 		}
 
-		resp, err := a.Model.Provider.Complete(ctx, req)
+		var resp *Response
+		if streamConsumer != nil {
+			resp, err = a.runStreamingTurn(ctx, req, streamConsumer)
+		} else {
+			resp, err = a.Model.Provider.Complete(ctx, req)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("agent %s: llm: %w", a.ID, err)
 		}
@@ -169,6 +180,27 @@ func (a *Agent) dispatchTools(ctx context.Context, calls []ToolCall, toolMap map
 
 	wg.Wait()
 	return results
+}
+
+// runStreamingTurn runs one LLM turn via Stream, invokes streamConsumer for each delta,
+// and returns the final response (from Delta.Final or fallback to Complete).
+func (a *Agent) runStreamingTurn(ctx context.Context, req *CompletionRequest, streamConsumer StreamConsumer) (*Response, error) {
+	ch, err := a.Model.Provider.Stream(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	var final *Response
+	for d := range ch {
+		streamConsumer(d)
+		if d.Done {
+			final = d.Final
+			break
+		}
+	}
+	if final == nil {
+		return a.Model.Provider.Complete(ctx, req)
+	}
+	return final, nil
 }
 
 func buildToolDefs(tools []Tool) []ToolDef {

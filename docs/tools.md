@@ -114,17 +114,16 @@ tools.NewRunTests()
 
 ### telegram_send
 
-Sends a Telegram message via the Bot API.
+Sends a Telegram message via the Bot API. Format (HTML, Markdown, or plain) is chosen automatically from the message content on each request.
 
 ```json
-{ "chat_id": "123456789", "text": "Hello!", "parse_mode": "HTML" }
+{ "chat_id": "123456789", "text": "Hello!" }
 ```
 
-| Field        | Type   | Required | Description                                              |
-|--------------|--------|----------|----------------------------------------------------------|
-| `chat_id`    | string | no*      | Numeric chat ID as a string (supports negative group IDs). Required when no default is configured. |
-| `text`       | string | yes      | Message content; truncated to 4096 characters if longer  |
-| `parse_mode` | string | no       | `"HTML"` or `"MarkdownV2"` for formatted text; omit for plain text |
+| Field     | Type   | Required | Description                                              |
+|-----------|--------|----------|----------------------------------------------------------|
+| `chat_id` | string | no*      | Numeric chat ID as a string (supports negative group IDs). Required when no default is configured. |
+| `text`    | string | yes      | Message content; truncated to 4096 characters if longer  |
 
 `chat_id` becomes optional when `TELEGRAM_CHAT_ID` (or `telegram_chat_id` in config) is set; omitting it sends to the configured default chat.
 

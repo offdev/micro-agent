@@ -2,8 +2,8 @@
 
 **Package path:** `offdev/micro-agent-go/internal/channel`, `offdev/micro-agent-go/internal/channel/cli`,
 `offdev/micro-agent-go/internal/channel/telegram`, `offdev/micro-agent-go/internal/channel/cron`  
-**Last updated:** 2026-03-11  
-**Milestone:** 1 (Foundation), 3 (Channels), 4 (Context & Memory)
+**Last updated:** 2026-03-12  
+**Milestone:** 1 (Foundation), 3 (Channels), 4 (Context & Memory), 6 (Thinking & Streaming)
 
 ---
 
@@ -20,11 +20,17 @@ cross-channel session collisions by prefixing session keys with the channel ID.
 ## Channel Interface
 
 ```go
+type StreamChunk struct {
+    Content  string
+    Thinking bool  // true = reasoning (display only); false = main reply
+}
+
 type Channel interface {
     ID() string
     Receive(ctx context.Context) (*InboundMessage, error)
     Send(ctx context.Context, msg *OutboundMessage) error
     Stream(ctx context.Context, chunks <-chan string) error
+    StreamChunks(ctx context.Context, chunks <-chan StreamChunk) error
     Close() error
 }
 ```
@@ -40,6 +46,7 @@ type InboundMessage struct {
 type OutboundMessage struct {
     SessionID string
     Content   string
+    ParseMode string // optional channel-specific formatting; Telegram ignores it and chooses parse_mode from content per message
 }
 ```
 
@@ -81,6 +88,13 @@ ch.Stream(ctx, chunkChan)     // writes chunks to stdout as they arrive, flushes
 **Stream:** Writes each `string` chunk from the channel to stdout as they arrive, followed by
 a trailing newline when the chunks channel closes.
 
+**StreamChunks (thinking):** When the LLM streams thinking/reasoning (e.g. llama-server
+`reasoning_content`), the app uses `StreamChunks`: thinking chunks are shown in dim grey
+(256-color 240), main response in light grey (244). Two line breaks are inserted after
+the thinking part ends and before the main response. Thinking is displayed only and is
+not stored in session history. If the provider does not expose thinking, only content
+chunks are sent and behaviour matches the single-stream case.
+
 ---
 
 ## Telegram Channel (`internal/channel/telegram`)
@@ -100,10 +114,17 @@ successful response to prevent re-delivery.
 **Session ID:** Set to `strconv.FormatInt(chat.id, 10)` from the incoming update.
 
 **Send:** Calls `POST https://api.telegram.org/bot<token>/sendMessage`. Content is truncated to
-4096 Unicode code points (Telegram's limit) if necessary.
+4096 Unicode code points (Telegram's limit) if necessary. `parse_mode` is chosen per message from
+the content (HTML if tags are present, else Markdown if markdown patterns are present, else plain);
+`OutboundMessage.ParseMode` is ignored. Content is sent as-is (no escaping).
 
-**Stream:** Drains chunks and discards them; streaming edits are a future feature. Use `Send`
-for reply delivery.
+**SendTyping:** Calls `sendChatAction` with action `typing` for the given session (chat) ID.
+
+**StreamChunks:** Drains the chunk stream and, while `StreamChunk.Thinking` is true, sends
+"typing" chat actions at most once every 4 seconds. The session ID must be provided via
+`context.WithValue(ctx, telegram.SessionIDKey, sessionID)` so typing is sent to the correct chat.
+The app wires Telegram this way and feeds deltas (including thinking) into the chunk channel;
+the final assistant reply is always sent via `Send` after the run completes.
 
 **Buffer:** Inbound updates are buffered (capacity 64). When the buffer is full, updates are
 dropped rather than blocking the poll loop.

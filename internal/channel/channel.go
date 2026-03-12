@@ -6,6 +6,13 @@ package channel
 
 import "context"
 
+// StreamChunk is a single chunk of streamed output, optionally marked as thinking.
+// Thinking chunks are for display only and must not be persisted in session history.
+type StreamChunk struct {
+	Content  string
+	Thinking bool
+}
+
 // Channel is the interface that all input/output surfaces must implement.
 // Implementations must be safe for concurrent use.
 type Channel interface {
@@ -19,9 +26,10 @@ type Channel interface {
 	// Send delivers a complete outbound message to the channel's recipient.
 	Send(ctx context.Context, msg *OutboundMessage) error
 
-	// Stream writes a streaming response chunk by chunk.
+	// StreamChunks writes streaming output with optional thinking vs content distinction.
+	// When Thinking is true, Content is reasoning (display only); otherwise it is the reply.
 	// It blocks until the chunks channel is closed or ctx is cancelled.
-	Stream(ctx context.Context, chunks <-chan string) error
+	StreamChunks(ctx context.Context, chunks <-chan StreamChunk) error
 
 	// Close releases all resources held by the channel.
 	Close() error
@@ -44,4 +52,8 @@ type OutboundMessage struct {
 
 	// Content is the text body of the message.
 	Content string
+
+	// ParseMode is optional channel-specific formatting (e.g. "HTML", "Markdown" for Telegram).
+	// Empty means plain text.
+	ParseMode string
 }

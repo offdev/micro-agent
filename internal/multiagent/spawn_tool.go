@@ -86,7 +86,7 @@ func (t *spawnAgentTool) Execute(ctx context.Context, params json.RawMessage) (s
 	go func() {
 		conv := core.NewConversation(fmt.Sprintf("spawn-%s", agentName))
 		conv.Append(core.Message{Role: core.RoleUser, Content: p.Task})
-		conv, err := agent.Run(ctx, conv)
+		conv, err := agent.Run(ctx, conv, nil)
 		if err != nil {
 			ch <- outcome{err: fmt.Errorf("agent %s: %w", agentName, err)}
 			return

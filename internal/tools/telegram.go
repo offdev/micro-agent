@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"offdev/micro-agent-go/internal/channel/telegram"
 	"offdev/micro-agent-go/internal/core"
 )
 
@@ -45,9 +46,9 @@ func (t *telegramSendTool) Name() string { return "telegram_send" }
 
 func (t *telegramSendTool) Description() string {
 	if t.defaultChatID != 0 {
-		return fmt.Sprintf("Send a Telegram message to a chat. chat_id defaults to %d when omitted. Optionally specify parse_mode as \"HTML\" or \"MarkdownV2\" for formatted messages.", t.defaultChatID)
+		return fmt.Sprintf("Send a Telegram message to a chat. chat_id defaults to %d when omitted. Format (HTML/Markdown/plain) is chosen automatically from the message content.", t.defaultChatID)
 	}
-	return "Send a Telegram message to a chat. Requires the chat_id (numeric, as a string) and the message text. Optionally specify parse_mode as \"HTML\" or \"MarkdownV2\" for formatted messages."
+	return "Send a Telegram message to a chat. Requires the chat_id (numeric, as a string) and the message text. Format (HTML/Markdown/plain) is chosen automatically from the message content."
 }
 
 func (t *telegramSendTool) Schema() json.RawMessage {
@@ -62,11 +63,6 @@ func (t *telegramSendTool) Schema() json.RawMessage {
 				"text": {
 					"type": "string",
 					"description": "Message text to send. Truncated to 4096 characters if longer."
-				},
-				"parse_mode": {
-					"type": "string",
-					"enum": ["HTML", "MarkdownV2"],
-					"description": "Optional formatting mode. Omit for plain text."
 				}
 			},
 			"required": ["text"]
@@ -82,11 +78,6 @@ func (t *telegramSendTool) Schema() json.RawMessage {
 			"text": {
 				"type": "string",
 				"description": "Message text to send. Truncated to 4096 characters if longer."
-			},
-			"parse_mode": {
-				"type": "string",
-				"enum": ["HTML", "MarkdownV2"],
-				"description": "Optional formatting mode. Omit for plain text."
 			}
 		},
 		"required": ["chat_id", "text"]
@@ -95,9 +86,8 @@ func (t *telegramSendTool) Schema() json.RawMessage {
 
 func (t *telegramSendTool) Execute(ctx context.Context, params json.RawMessage) (string, error) {
 	var p struct {
-		ChatID    string `json:"chat_id"`
-		Text      string `json:"text"`
-		ParseMode string `json:"parse_mode"`
+		ChatID string `json:"chat_id"`
+		Text   string `json:"text"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return "", fmt.Errorf("telegram_send: invalid params: %w", err)
@@ -127,7 +117,7 @@ func (t *telegramSendTool) Execute(ctx context.Context, params json.RawMessage) 
 	body, err := json.Marshal(telegramSendReq{
 		ChatID:    chatID,
 		Text:      text,
-		ParseMode: p.ParseMode,
+		ParseMode: telegram.ChooseParseMode(text),
 	})
 	if err != nil {
 		return "", fmt.Errorf("telegram_send: marshal: %w", err)

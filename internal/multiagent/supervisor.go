@@ -26,7 +26,8 @@ func New(agent *core.Agent, pool *Pool, router Router) *Supervisor {
 	return &Supervisor{Agent: agent, Pool: pool, Router: router}
 }
 
-// Run delegates to the embedded Agent.Run.
-func (s *Supervisor) Run(ctx context.Context, conv *core.Conversation) (*core.Conversation, error) {
-	return s.Agent.Run(ctx, conv)
+// Run delegates to the embedded Agent.Run. Pass a non-nil streamConsumer for CLI
+// streaming (thinking + content); nil uses non-streaming completion.
+func (s *Supervisor) Run(ctx context.Context, conv *core.Conversation, streamConsumer core.StreamConsumer) (*core.Conversation, error) {
+	return s.Agent.Run(ctx, conv, streamConsumer)
 }

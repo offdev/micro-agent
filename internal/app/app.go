@@ -246,15 +246,52 @@ func processMessage(
 
 	conv.Append(core.Message{Role: core.RoleUser, Content: env.msg.Content})
 
-	result, err := supervisor.Run(ctx, conv)
+	var streamConsumer core.StreamConsumer
+	if env.ch.ID() == channelIDCLI {
+		chunkChan := make(chan channel.StreamChunk, 32)
+		defer close(chunkChan)
+		go func() {
+			_ = env.ch.StreamChunks(ctx, chunkChan)
+		}()
+		streamConsumer = func(d core.Delta) {
+			if d.Content == "" && !d.Done && !d.Thinking {
+				return
+			}
+			if d.Done {
+				return
+			}
+			select {
+			case chunkChan <- channel.StreamChunk{Content: d.Content, Thinking: d.Thinking}:
+			case <-ctx.Done():
+			}
+		}
+	} else if env.ch.ID() == "telegram" {
+		chunkChan := make(chan channel.StreamChunk, 32)
+		defer close(chunkChan)
+		tgCtx := context.WithValue(ctx, telegram.SessionIDKey, env.msg.SessionID)
+		go func() {
+			_ = env.ch.StreamChunks(tgCtx, chunkChan)
+		}()
+		streamConsumer = func(d core.Delta) {
+			if d.Content == "" && !d.Done && !d.Thinking {
+				return
+			}
+			if d.Done {
+				return
+			}
+			select {
+			case chunkChan <- channel.StreamChunk{Content: d.Content, Thinking: d.Thinking}:
+			case <-ctx.Done():
+			}
+		}
+	}
+
+	result, err := supervisor.Run(ctx, conv, streamConsumer)
 	if err != nil {
 		if ctx.Err() != nil {
 			return
 		}
-		_ = env.ch.Send(ctx, &channel.OutboundMessage{
-			SessionID: env.msg.SessionID,
-			Content:   fmt.Sprintf("error: %v", err),
-		})
+		_ = env.ch.Send(ctx, outboundMsg(env, fmt.Sprintf("error: %v", err)))
 		return
 	}
 
@@ -266,15 +303,24 @@ func processMessage(
 
 	sessions.Put(env.sessionKey, result)
 
-	for i := len(result.Messages) - 1; i >= 0; i-- {
-		if result.Messages[i].Role == core.RoleAssistant {
-			_ = env.ch.Send(ctx, &channel.OutboundMessage{
-				SessionID: env.msg.SessionID,
-				Content:   result.Messages[i].Content,
-			})
-			break
+	// On CLI the reply was already displayed via StreamChunks; skip Send. Other channels need Send.
+	if env.ch.ID() != channelIDCLI {
+		for i := len(result.Messages) - 1; i >= 0; i-- {
+			if result.Messages[i].Role == core.RoleAssistant {
+				_ = env.ch.Send(ctx, outboundMsg(env, result.Messages[i].Content))
+				break
+			}
 		}
 	}
+}
+
+// outboundMsg builds an OutboundMessage for env. Telegram gets ParseMode "HTML" so messages use parse_mode.
+func outboundMsg(env inboundEnvelope, content string) *channel.OutboundMessage {
+	msg := &channel.OutboundMessage{SessionID: env.msg.SessionID, Content: content}
+	if env.ch.ID() == "telegram" {
+		msg.ParseMode = "HTML"
+	}
+	return msg
 }
 
 func runSummarizeCompaction(ctx context.Context, supervisor *multiagent.Supervisor, result *core.Conversation) *core.Conversation {
@@ -292,7 +338,7 @@ func runSummarizeCompaction(ctx context.Context, supervisor *multiagent.Supervis
 	synthetic = append(synthetic, toSummarize...)
 	synthetic = append(synthetic, core.Message{Role: core.RoleUser, Content: "Summarize the above conversation concisely in a few sentences."})
 	syntheticConv := &core.Conversation{ID: result.ID, Messages: synthetic}
-	out, err := supervisor.Run(ctx, syntheticConv)
+	out, err := supervisor.Run(ctx, syntheticConv, nil)
 	if err != nil {
 		return nil
 	}

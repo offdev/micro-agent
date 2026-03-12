@@ -1,8 +1,8 @@
 # core — Fundamental Types and Interfaces
 
 **Package path:** `offdev/micro-agent-go/internal/core`  
-**Last updated:** 2026-03-09  
-**Milestone:** 1 (Foundation)
+**Last updated:** 2026-03-11  
+**Milestone:** 1 (Foundation), 6 (Thinking & Streaming)
 
 ---
 
@@ -102,8 +102,10 @@ type Response struct {
 }
 
 type Delta struct {
-    Content string
-    Done    bool
+    Content  string   // incremental text (thinking or main response)
+    Done     bool     // true on final chunk
+    Thinking bool     // true when Content is reasoning (display only; not persisted)
+    Final    *Response // set on Done chunk with accumulated content + tool_calls
 }
 
 type ModelInfo struct {
@@ -140,7 +142,11 @@ type LLMProvider interface {
 }
 ```
 
-`Stream` returns a channel that the caller must fully drain.
+`Stream` returns a channel that the caller must fully drain. When the provider supports
+thinking/reasoning (e.g. llama-server with `reasoning_content`), deltas may have
+`Thinking` true; the final delta has `Done` true and should have `Final` set with the
+accumulated response so the agent can append the assistant message without a separate
+`Complete` call.
 
 ### MemoryStore
 
@@ -174,15 +180,15 @@ agent loop. Use `NoopCallback` as a base when only some hooks are needed.
 
 ## Agent Loop
 
-`Agent.Run(ctx, conv)` implements the loop:
+`Agent.Run(ctx, conv, streamConsumer)` implements the loop. Pass `nil` for non-streaming.
 
 1. Prepend system message (if `Instructions` is set and first message is not already a system message)
 2. `CallbackChain.BeforeAgentLoop`
 3. Per iteration:
    a. `CallbackChain.BeforeLLMCall` (may mutate messages)
-   b. `ModelConfig.Provider.Complete`
+   b. When `streamConsumer` is non-nil: `Provider.Stream`, invoke `streamConsumer` for each delta, use `Delta.Final` (or fallback to `Complete`) for the response. Otherwise: `Provider.Complete`
    c. `CallbackChain.AfterLLMCall`
-   d. Append assistant message
+   d. Append assistant message (only the final reply; thinking is not persisted)
    e. If no tool calls → break
    f. Dispatch tool calls concurrently (`sync.WaitGroup`), applying `BeforeToolExecution` /
       `AfterToolExecution` per call

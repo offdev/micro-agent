@@ -8,22 +8,31 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"offdev/micro-agent-go/internal/channel"
 )
 
 const (
-	channelID   = "telegram"
-	maxMsgLen   = 4096
-	inboundBuf  = 64
-	apiBase     = "https://api.telegram.org/bot"
-	pollTimeout = 30               // seconds; passed to Telegram's getUpdates timeout param
-	httpTimeout = 35 * time.Second // must exceed pollTimeout to avoid premature cancellation
-	retryDelay  = 5 * time.Second
+	channelID      = "telegram"
+	maxMsgLen      = 4096
+	inboundBuf     = 64
+	apiBase        = "https://api.telegram.org/bot"
+	pollTimeout    = 30               // seconds; passed to Telegram's getUpdates timeout param
+	httpTimeout    = 35 * time.Second // must exceed pollTimeout to avoid premature cancellation
+	retryDelay     = 5 * time.Second
+	typingInterval = 4 * time.Second // max frequency for "typing" chat actions
 )
+
+// contextKey type for context values (private to package).
+type contextKey string
+
+// SessionIDKey is the context key for passing session ID into StreamChunks (for typing actions).
+const SessionIDKey contextKey = "session_id"
 
 // update is the minimal Telegram Bot API Update payload needed for text messages.
 type update struct {
@@ -41,8 +50,9 @@ type chat struct {
 }
 
 type sendMsgReq struct {
-	ChatID int64  `json:"chat_id"`
-	Text   string `json:"text"`
+	ChatID    int64  `json:"chat_id"`
+	Text      string `json:"text"`
+	ParseMode string `json:"parse_mode,omitempty"`
 }
 
 type getUpdatesResp struct {
@@ -93,6 +103,7 @@ func (c *Channel) Receive(ctx context.Context) (*channel.InboundMessage, error) 
 
 // Send delivers msg.Content to the Telegram chat identified by msg.SessionID.
 // Content is truncated to maxMsgLen Unicode code points if necessary.
+// If msg.ParseMode is set it is used; otherwise parse_mode is chosen from content (ChooseParseMode).
 func (c *Channel) Send(ctx context.Context, msg *channel.OutboundMessage) error {
 	chatID, err := strconv.ParseInt(msg.SessionID, 10, 64)
 	if err != nil {
@@ -104,12 +115,57 @@ func (c *Channel) Send(ctx context.Context, msg *channel.OutboundMessage) error 
 		text = string(runes[:maxMsgLen-1]) + "…"
 	}
 
-	return c.sendMessage(ctx, chatID, text)
+	parseMode := msg.ParseMode
+	if parseMode == "" {
+		parseMode = ChooseParseMode(text)
+	}
+	return c.sendMessage(ctx, chatID, text, parseMode)
 }
 
-// Stream drains chunks and discards them; streaming edits are a future feature.
-func (c *Channel) Stream(_ context.Context, chunks <-chan string) error {
-	for range chunks {
+// SendTyping sends the "typing" chat action to the given chat so the user sees a typing indicator.
+// sessionID is the Telegram chat ID as a string (same as OutboundMessage.SessionID).
+func (c *Channel) SendTyping(ctx context.Context, sessionID string) error {
+	chatID, err := strconv.ParseInt(sessionID, 10, 64)
+	if err != nil {
+		return fmt.Errorf("telegram: invalid session ID %q: %w", sessionID, err)
+	}
+	return c.sendChatAction(ctx, chatID, "typing")
+}
+
+// StreamChunks drains the chunks channel and sends "typing" chat actions at most once every
+// typingInterval while streaming (reasoning or replying). Session ID must be set on ctx via
+// context.WithValue(ctx, telegram.SessionIDKey, sessionID). SendTyping is invoked in a goroutine
+// so the chunk loop never blocks on network I/O.
+func (c *Channel) StreamChunks(ctx context.Context, chunks <-chan channel.StreamChunk) error {
+	sessionID, _ := ctx.Value(SessionIDKey).(string)
+	if sessionID != "" {
+		go c.SendTyping(ctx, sessionID)
+	}
+	ticker := time.NewTicker(typingInterval)
+	defer ticker.Stop()
+
+	var thinking bool
+	inStream := true // we're streaming as soon as we're waiting on chunks
+	var mu sync.Mutex
+	go func() {
+		for range ticker.C {
+			mu.Lock()
+			t, active := thinking, inStream
+			mu.Unlock()
+			if sessionID != "" && (t || active) {
+				go c.SendTyping(ctx, sessionID)
+			}
+		}
+	}()
+
+	for ch := range chunks {
+		mu.Lock()
+		wasThinking := thinking
+		thinking = ch.Thinking
+		mu.Unlock()
+		if ch.Thinking && !wasThinking && sessionID != "" {
+			go c.SendTyping(ctx, sessionID)
+		}
 	}
 	return nil
 }
@@ -189,9 +245,40 @@ func (c *Channel) getUpdates(ctx context.Context, offset int64) ([]update, error
 	return result.Result, nil
 }
 
+// htmlTag matches opening or closing tags supported by Telegram HTML parse_mode
+// (b, strong, i, em, u, ins, s, strike, del, code, pre, a, span, tg-spoiler, blockquote).
+// Whitelisting avoids false positives from URLs (<https://...>) or math (<, >).
+var htmlTag = regexp.MustCompile(`</?(?:b|strong|i|em|u|ins|s|strike|del|code|pre|a|span|tg-spoiler|blockquote)(?:\s[^>]*)?>`)
+
+// ChooseParseMode picks parse_mode from message content: HTML if known Telegram tags
+// are present (then text is escaped for HTML). MarkdownV2 is not auto-chosen because
+// it requires escaping many characters; use msg.ParseMode explicitly if needed.
+func ChooseParseMode(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	if htmlTag.MatchString(text) {
+		return "HTML"
+	}
+	return ""
+}
+
+// escapeHTML replaces &, <, > so that plain text is safe for Telegram parse_mode HTML.
+func escapeHTML(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
 // sendMessage calls the Telegram Bot API sendMessage endpoint.
-func (c *Channel) sendMessage(ctx context.Context, chatID int64, text string) error {
-	body, err := json.Marshal(sendMsgReq{ChatID: chatID, Text: text})
+// When parseMode is "HTML", text is escaped so literal <, >, & do not break parsing.
+func (c *Channel) sendMessage(ctx context.Context, chatID int64, text, parseMode string) error {
+	if parseMode == "HTML" {
+		text = escapeHTML(text)
+	}
+	payload := sendMsgReq{ChatID: chatID, Text: text}
+	if parseMode != "" {
+		payload.ParseMode = parseMode
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("telegram: marshal send: %w", err)
 	}
@@ -211,6 +298,29 @@ func (c *Channel) sendMessage(ctx context.Context, chatID int64, text string) er
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("telegram: sendMessage HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// sendChatAction calls the Telegram Bot API sendChatAction endpoint (e.g. action "typing").
+func (c *Channel) sendChatAction(ctx context.Context, chatID int64, action string) error {
+	body, err := json.Marshal(map[string]interface{}{"chat_id": chatID, "action": action})
+	if err != nil {
+		return fmt.Errorf("telegram: marshal sendChatAction: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		c.apiURL+"/sendChatAction", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("telegram: build sendChatAction request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("telegram: sendChatAction: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("telegram: sendChatAction HTTP %d", resp.StatusCode)
 	}
 	return nil
 }

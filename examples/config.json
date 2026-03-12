@@ -20,7 +20,10 @@
     "path": "~/.micro-agent/mem.db"
   },
   "channels": {
-    "telegram": { "token": "", "chat_id": 0 },
+    "telegram": {
+      "token": "",
+      "chat_id":
+    },
     "cron": {
       "enabled": false,
       "interval": "1m",

@@ -90,8 +90,8 @@ func (c *Channel) Receive(ctx context.Context) (*channel.InboundMessage, error) 
 // Send is a no-op; the cron channel has no human recipient.
 func (c *Channel) Send(_ context.Context, _ *channel.OutboundMessage) error { return nil }
 
-// Stream drains chunks and discards them; the cron channel has no output surface.
-func (c *Channel) Stream(_ context.Context, chunks <-chan string) error {
+// StreamChunks drains the channel; cron has no human recipient.
+func (c *Channel) StreamChunks(_ context.Context, chunks <-chan channel.StreamChunk) error {
 	for range chunks {
 	}
 	return nil
@@ -100,7 +100,7 @@ func (c *Channel) Stream(_ context.Context, chunks <-chan string) error {
 // Close stops the ticker goroutine, waits for it to exit, and releases all resources.
 func (c *Channel) Close() error {
 	close(c.stop)
-	<-c.stopped   // wait for run() to exit before closing msgs and db
+	<-c.stopped // wait for run() to exit before closing msgs and db
 	close(c.msgs)
 	return c.db.Close()
 }

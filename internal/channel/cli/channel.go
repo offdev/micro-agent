@@ -15,8 +15,9 @@ import (
 
 const (
 	sessionID = "cli"
-	ansiGrey  = "\033[38;5;244m"        // 256-color: light grey
-	ansiBlue  = "\033[38;2;12;136;195m" // 24-bit: #0C88C3 light blue
+	ansiGrey  = "\033[38;5;244m"        // 256-color: light grey (main response)
+	ansiWhite = "\033[38;5;255m"        // 256-color: white (thinking)
+	ansiBlue  = "\033[38;2;12;136;195m" // 24-bit: #0C88C3 light blue (prompt)
 	ansiReset = "\033[0m"
 )
 
@@ -106,16 +107,16 @@ func (c *Channel) Receive(ctx context.Context) (*channel.InboundMessage, error) 
 // then releases the semaphore so the next Receive may draw the prompt.
 func (c *Channel) Send(_ context.Context, msg *channel.OutboundMessage) error {
 	defer func() { c.respDone <- struct{}{} }()
-	fmt.Print(ansiGrey, msg.Content, ansiReset, "\n")
+	fmt.Print(ansiWhite, msg.Content, ansiReset, "\n")
 	return nil
 }
 
-// Stream writes each string chunk to stdout in light grey as it arrives,
-// flushing after each write. A trailing newline is written after the stream
-// closes, then the semaphore is released so the next Receive may draw the prompt.
-func (c *Channel) Stream(ctx context.Context, chunks <-chan string) error {
+// StreamChunks writes each chunk to stdout: thinking in dim grey, main response in light grey.
+// Two line breaks are inserted after the thinking part ends and before the main response.
+// A trailing newline is written after the stream closes, then the semaphore is released.
+func (c *Channel) StreamChunks(ctx context.Context, chunks <-chan channel.StreamChunk) error {
 	defer func() { c.respDone <- struct{}{} }()
-	fmt.Print(ansiGrey)
+	var afterThinking bool
 	for {
 		select {
 		case <-ctx.Done():
@@ -126,7 +127,16 @@ func (c *Channel) Stream(ctx context.Context, chunks <-chan string) error {
 				fmt.Print(ansiReset, "\n")
 				return nil
 			}
-			fmt.Print(chunk)
+			if chunk.Thinking {
+				afterThinking = true
+				fmt.Print(ansiGrey, chunk.Content)
+			} else {
+				if afterThinking {
+					fmt.Print(ansiReset, "\n\n")
+					afterThinking = false
+				}
+				fmt.Print(ansiWhite, chunk.Content)
+			}
 			os.Stdout.Sync()
 		}
 	}
