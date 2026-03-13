@@ -148,12 +148,20 @@ Sends a Telegram message via the Bot API. Format (HTML, Markdown, or plain) is c
 { "chat_id": "123456789", "text": "Hello!" }
 ```
 
-| Field     | Type   | Required | Description                                              |
-|-----------|--------|----------|----------------------------------------------------------|
-| `chat_id` | string | no*      | Numeric chat ID as a string (supports negative group IDs). Required when no default is configured. |
-| `text`    | string | yes      | Message content; truncated to 4096 characters if longer  |
+| Field            | Type   | Required | Description                                              |
+|------------------|--------|----------|----------------------------------------------------------|
+| `chat_id`        | string | no*      | Numeric chat ID as a string (supports negative group IDs). Required when no default is configured. |
+| `text`           | string | yes      | Message content; used as the message body or as the caption when sending an attachment. Truncated to Telegram limits. |
+| `photo_url`      | string | no       | Optional HTTPS URL of an image to send as a photo. When set (and `photo_path` is empty), the tool calls `sendPhoto` with this URL and uses `text` as the caption (truncated to 1024 characters). |
+| `photo_path`     | string | no       | Optional local filesystem path of an image to upload as a photo. When set (and `photo_url` is empty), the tool uploads the file via `multipart/form-data` to `sendPhoto` and uses `text` as the caption (truncated to 1024 characters). |
+| `document_url`   | string | no       | Optional HTTPS URL of a file to send as a document. When set (and `photo_*` and `document_path` are empty), the tool calls `sendDocument` with this URL and uses `text` as the caption (truncated to 1024 characters). |
+| `document_path`  | string | no       | Optional local filesystem path of a file to upload as a document. When set (and `photo_*` and `document_url` are empty), the tool uploads the file via `multipart/form-data` to `sendDocument` and uses `text` as the caption (truncated to 1024 characters). |
 
 `chat_id` becomes optional when `TELEGRAM_CHAT_ID` (or `telegram_chat_id` in config) is set; omitting it sends to the configured default chat.
+
+At most one photo field (`photo_url` or `photo_path`) and at most one document field (`document_url` or `document_path`) may be set. Exactly one of the photo fields or one of the document fields may be provided; providing both a photo and a document in a single call is an error. When neither is set, the tool behaves as a plain `sendMessage` helper.
+
+When using `*_path` fields, the path is interpreted on the agent host and the file is uploaded to Telegram using `multipart/form-data`, as required by the [Telegram Bot API sending files documentation](https://core.telegram.org/bots/api#sending-files). When using `*_url` fields, the tool sends JSON and lets Telegram fetch the file by URL.
 
 Returns `"message sent to chat <chat_id>"` on success. Only registered when `TELEGRAM_BOT_TOKEN`
 is set in the environment or config.

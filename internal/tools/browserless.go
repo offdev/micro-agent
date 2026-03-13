@@ -2,12 +2,13 @@ package tools
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -331,7 +332,7 @@ func NewBrowserScreenshot(baseURL string) core.Tool {
 func (browserScreenshotTool) Name() string { return "browser_screenshot" }
 
 func (browserScreenshotTool) Description() string {
-	return "Capture a PNG screenshot of a page via Browserless, optionally full-page. Returns base64-encoded PNG data."
+	return "Capture a PNG screenshot of a page via Browserless, optionally full-page. Returns the path to the saved PNG file under the working directory."
 }
 
 func (browserScreenshotTool) Schema() json.RawMessage {
@@ -369,6 +370,9 @@ func (t *browserScreenshotTool) Execute(ctx context.Context, params json.RawMess
 	payload := map[string]any{
 		"url":       p.URL,
 		"userAgent": browserlessUserAgentPayload(),
+		"gotoOptions": map[string]any{
+			"waitUntil": "networkidle2",
+		},
 		"options": map[string]any{
 			"type":     "png",
 			"fullPage": p.FullPage,
@@ -402,6 +406,17 @@ func (t *browserScreenshotTool) Execute(ctx context.Context, params json.RawMess
 	if err != nil {
 		return "", fmt.Errorf("browser_screenshot: read body: %w", err)
 	}
-	encoded := base64.StdEncoding.EncodeToString(data)
-	return fmt.Sprintf("data:image/png;base64,%s", encoded), nil
+	dir := "screenshots"
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("browser_screenshot: create screenshots dir: %w", err)
+	}
+
+	filename := fmt.Sprintf("screenshot-%d.png", time.Now().UnixNano())
+	path := filepath.Join(dir, filename)
+
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return "", fmt.Errorf("browser_screenshot: write file: %w", err)
+	}
+
+	return path, nil
 }
