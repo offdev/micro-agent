@@ -169,33 +169,6 @@ tree.IncrToolCalls(nodeID, n)
 
 ---
 
-## Cloud Providers
-
-Cloud providers are **separate Go modules** under `provider/` to keep the core module dependency-free of cloud SDK dependencies:
-
-| Module path                               | Provider        | API endpoint base URL                                       |
-|-------------------------------------------|-----------------|-------------------------------------------------------------|
-| `offdev/micro-agent-go/provider/anthropic`| Anthropic        | `https://api.anthropic.com`                                 |
-| `offdev/micro-agent-go/provider/openai`   | OpenAI           | `https://api.openai.com`                                    |
-| `offdev/micro-agent-go/provider/groq`     | Groq             | `https://api.groq.com`                                      |
-| `offdev/micro-agent-go/provider/google`   | Google Gemini    | `https://generativelanguage.googleapis.com`                 |
-
-Each implements `core.LLMProvider` (`Complete`, `Stream`, `Models`) using `net/http` directly — no external SDK dependencies.
-
-Build a provider individually:
-
-```sh
-cd provider/anthropic && go build ./...
-```
-
-Due to the non-standard module path (`offdev/micro-agent-go` lacks a dot in the first element), each provider's `go.mod` uses a `replace` directive to resolve the main module locally:
-
-```
-replace offdev/micro-agent-go v0.0.0 => ../..
-```
-
----
-
 ## Logging and Verbosity
 
 Structured logging uses `log/slog` (standard library). Log output is written to the configured log file, or to stderr if no file is set.
