@@ -20,10 +20,16 @@ const (
 	browserlessTextCutoff = webFetchMaxTextRune
 )
 
-const (
-	duckDuckGoSearchURL = "https://duckduckgo.com/html/?q=%s&ia=web"
-	duckDuckGoTimeout   = 15 * time.Second
-)
+// Generic Chrome desktop user agent used for all Browserless-driven page loads.
+const browserlessChromeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.3"
+
+const duckDuckGoSearchURL = "https://duckduckgo.com/html/?q=%s&ia=web"
+
+// browserlessUserAgentPayload returns the userAgent value for Browserless REST payloads.
+// The API expects an object (e.g. { "userAgent": "..." }), not a raw string.
+func browserlessUserAgentPayload() map[string]any {
+	return map[string]any{"userAgent": browserlessChromeUserAgent}
+}
 
 type browserlessClient struct {
 	baseURL string
@@ -42,8 +48,6 @@ func newBrowserlessClient(baseURL string) *browserlessClient {
 	}
 }
 
-var duckDuckGoHTTPClient = &http.Client{Timeout: duckDuckGoTimeout}
-
 // searchResult is a minimal result entry returned by browser_search.
 type searchResult struct {
 	Title   string `json:"title"`
@@ -53,12 +57,14 @@ type searchResult struct {
 
 // ---- browser_search --------------------------------------------------------
 
-type browserSearchTool struct{}
+type browserSearchTool struct {
+	client *browserlessClient
+}
 
-// NewBrowserSearch returns a tool that performs a web search using DuckDuckGo's
-// normal HTML search results (no API key required).
-func NewBrowserSearch() core.Tool {
-	return &browserSearchTool{}
+// NewBrowserSearch returns a tool that performs a web search via Browserless
+// (DuckDuckGo HTML). When baseURL is empty, Execute fails with BROWSERLESS_URL not configured.
+func NewBrowserSearch(baseURL string) core.Tool {
+	return &browserSearchTool{client: newBrowserlessClient(baseURL)}
 }
 
 func (browserSearchTool) Name() string { return "browser_search" }
@@ -85,6 +91,9 @@ func (browserSearchTool) Schema() json.RawMessage {
 }
 
 func (t *browserSearchTool) Execute(ctx context.Context, params json.RawMessage) (string, error) {
+	if t.client == nil {
+		return "", fmt.Errorf("browser_search: BROWSERLESS_URL is not configured")
+	}
 	var p struct {
 		Query string `json:"query"`
 		Limit int    `json:"limit"`
@@ -99,22 +108,33 @@ func (t *browserSearchTool) Execute(ctx context.Context, params json.RawMessage)
 		p.Limit = 5
 	}
 
-	u := fmt.Sprintf(duckDuckGoSearchURL, url.QueryEscape(p.Query))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	searchURL := fmt.Sprintf(duckDuckGoSearchURL, url.QueryEscape(p.Query))
+	payload := map[string]any{
+		"url":       searchURL,
+		"userAgent": browserlessUserAgentPayload(),
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("browser_search: encode request: %w", err)
+	}
+
+	u := t.client.baseURL + "/content"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, strings.NewReader(string(body)))
 	if err != nil {
 		return "", fmt.Errorf("browser_search: build request: %w", err)
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; micro-agent/1.0)")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", browserlessChromeUserAgent)
 
-	resp, err := duckDuckGoHTTPClient.Do(req)
+	resp, err := t.client.client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("browser_search: request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return "", fmt.Errorf("browser_search: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return "", fmt.Errorf("browser_search: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
 	}
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, browserlessMaxBytes))
@@ -256,7 +276,8 @@ func (t *browserContentTool) Execute(ctx context.Context, params json.RawMessage
 	}
 
 	payload := map[string]any{
-		"url": p.URL,
+		"url":       p.URL,
+		"userAgent": browserlessUserAgentPayload(),
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -269,7 +290,7 @@ func (t *browserContentTool) Execute(ctx context.Context, params json.RawMessage
 		return "", fmt.Errorf("browser_content: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; micro-agent/1.0)")
+	req.Header.Set("User-Agent", browserlessChromeUserAgent)
 
 	resp, err := t.client.client.Do(req)
 	if err != nil {
@@ -310,7 +331,7 @@ func NewBrowserScreenshot(baseURL string) core.Tool {
 func (browserScreenshotTool) Name() string { return "browser_screenshot" }
 
 func (browserScreenshotTool) Description() string {
-	return "Capture a PNG screenshot of a page via Browserless, optionally full-page. Returns base64-encoded PNG data.";
+	return "Capture a PNG screenshot of a page via Browserless, optionally full-page. Returns base64-encoded PNG data."
 }
 
 func (browserScreenshotTool) Schema() json.RawMessage {
@@ -346,7 +367,8 @@ func (t *browserScreenshotTool) Execute(ctx context.Context, params json.RawMess
 	}
 
 	payload := map[string]any{
-		"url": p.URL,
+		"url":       p.URL,
+		"userAgent": browserlessUserAgentPayload(),
 		"options": map[string]any{
 			"type":     "png",
 			"fullPage": p.FullPage,
@@ -363,7 +385,7 @@ func (t *browserScreenshotTool) Execute(ctx context.Context, params json.RawMess
 		return "", fmt.Errorf("browser_screenshot: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; micro-agent/1.0)")
+	req.Header.Set("User-Agent", browserlessChromeUserAgent)
 
 	resp, err := t.client.client.Do(req)
 	if err != nil {
@@ -383,4 +405,3 @@ func (t *browserScreenshotTool) Execute(ctx context.Context, params json.RawMess
 	encoded := base64.StdEncoding.EncodeToString(data)
 	return fmt.Sprintf("data:image/png;base64,%s", encoded), nil
 }
-

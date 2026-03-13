@@ -52,7 +52,7 @@ func NewResearchAgent(model core.ModelConfig, browserlessURL string) *core.Agent
 			"Synthesise findings into concise, factual answers and always cite sources.",
 		Model: model,
 		Tools: []core.Tool{
-			tools.NewBrowserSearch(),
+			tools.NewBrowserSearch(browserlessURL),
 			tools.NewWebFetch(),
 			tools.NewBrowserContent(browserlessURL),
 			tools.NewBrowserScreenshot(browserlessURL),

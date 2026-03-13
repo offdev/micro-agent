@@ -29,8 +29,10 @@ func NewWebFetch() core.Tool {
 	}
 }
 
-func (webFetchTool) Name() string        { return "web_fetch" }
-func (webFetchTool) Description() string { return "Download a URL and return its plain-text content." }
+func (webFetchTool) Name() string { return "web_fetch" }
+func (webFetchTool) Description() string {
+	return "Fallback web capabilities. Download a URL and return its plain-text content."
+}
 func (webFetchTool) Schema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",

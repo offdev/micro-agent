@@ -48,8 +48,10 @@ func buildSupervisor(
 	}
 
 	supervisorTools := []core.Tool{
-		tools.NewReadFile(),
 		tools.NewListDir(),
+		tools.NewReadFile(),
+		//tools.NewWriteFile(),
+		//tools.NewEditFile(),
 		//tools.NewShellExec(cfg.ShellExec),
 	}
 	if mem != nil {
@@ -60,10 +62,10 @@ func buildSupervisor(
 		)
 	}
 	supervisorTools = append(supervisorTools,
-		tools.NewBrowserSearch(),
-		tools.NewWebFetch(),
+		tools.NewBrowserSearch(cfg.BrowserlessURL),
 		tools.NewBrowserContent(cfg.BrowserlessURL),
 		tools.NewBrowserScreenshot(cfg.BrowserlessURL),
+		tools.NewWebFetch(),
 	)
 	if cfg.TelegramToken != "" {
 		supervisorTools = append(supervisorTools,
