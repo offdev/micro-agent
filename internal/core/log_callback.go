@@ -13,7 +13,7 @@ import (
 const LevelTrace = slog.Level(-4)
 
 // summaryCutoff is the maximum rune count before truncation at Debug level.
-const summaryCutoff = 200
+const summaryCutoff = 100
 
 // LogCallback logs agent lifecycle events via a *slog.Logger.
 // Verbosity controls the detail level:
@@ -37,7 +37,7 @@ func NewLogCallback(log *slog.Logger, verbosity int) *LogCallback {
 func (lc *LogCallback) BeforeAgentLoop(ctx context.Context, conv *Conversation) error {
 	lc.log.InfoContext(ctx, "agent loop started",
 		"conv", conv.ID,
-		"messages", len(conv.Messages),
+		"message_count", len(conv.Messages),
 	)
 	return nil
 }
@@ -45,7 +45,7 @@ func (lc *LogCallback) BeforeAgentLoop(ctx context.Context, conv *Conversation) 
 func (lc *LogCallback) AfterAgentLoop(ctx context.Context, conv *Conversation) error {
 	lc.log.InfoContext(ctx, "agent loop done",
 		"conv", conv.ID,
-		"messages", len(conv.Messages),
+		"message_count", len(conv.Messages),
 	)
 	return nil
 }
@@ -53,16 +53,17 @@ func (lc *LogCallback) AfterAgentLoop(ctx context.Context, conv *Conversation) e
 func (lc *LogCallback) BeforeLLMCall(ctx context.Context, messages []Message) ([]Message, error) {
 	if lc.verbosity >= 3 {
 		lc.log.Log(ctx, LevelTrace, "llm call",
-			"messages", len(messages),
-			"messages_trace", serializeMessages(messages),
+			"message_count", len(messages),
+			"message_user", getLastUserMessage(messages),
 		)
 	} else if lc.verbosity >= 2 {
+		lastUserMessage := getLastUserMessage(messages)
 		lc.log.DebugContext(ctx, "llm call",
-			"messages", len(messages),
-			"messages_trace", serializeMessages(messages),
+			"message_count", len(messages),
+			"message_user", truncate(lastUserMessage, summaryCutoff),
 		)
 	} else {
-		lc.log.InfoContext(ctx, "llm call", "messages", len(messages))
+		lc.log.InfoContext(ctx, "llm call", "message_count", len(messages))
 	}
 	return messages, nil
 }
@@ -246,4 +247,19 @@ func serializeMessages(messages []Message) []logMessage {
 		out = append(out, lm)
 	}
 	return out
+}
+
+// getLastUserMessage returns the most recent message with RoleUser, or nil if none.
+func getLastUserMessage(messages []Message) string {
+	return getLastResponse(messages, RoleUser)
+}
+
+// getLastResponse returns the most recent message with the given role, or nil if none.
+func getLastResponse(messages []Message, role Role) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == role {
+			return messages[i].Content
+		}
+	}
+	return ""
 }

@@ -66,7 +66,7 @@ func buildSupervisor(
 		tools.NewBrowserSearch(cfg.BrowserlessURL),
 		tools.NewBrowserContent(cfg.BrowserlessURL),
 		tools.NewBrowserScreenshot(cfg.BrowserlessURL),
-		tools.NewWebFetch(),
+		// tools.NewWebFetch(),
 	)
 	if cfg.TelegramToken != "" {
 		supervisorTools = append(supervisorTools,
