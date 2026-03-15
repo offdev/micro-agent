@@ -13,7 +13,8 @@ import (
 	"offdev/micro-agent-go/internal/tools"
 )
 
-const fallbackInstructions = "Your name is Mu. You are a smart general-purpose assistant."
+const fallbackInstructions = "Your are Mu. Give direct, useful answers. Keep reasoning concise. Do not loop, do not repeat yourself, and do not pad. " +
+	"If context is missing, say what is missing in one sentence and continue with the best reasonable assumption."
 
 func loadSystemInstructions(cfg config.Config) string {
 	path := filepath.Join(filepath.Dir(cfg.Workdir), "SYSTEM.md")

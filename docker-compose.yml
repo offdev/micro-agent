@@ -121,7 +121,7 @@ services:
       retries: 3
     network_mode: host
 
-  # Attu web UI for Milvus. Open http://localhost:8000 in your browser (Attu listens on port 3000 in the container).
+  # Attu web UI for Milvus. Open http://localhost:8000 in your browser (Attu listens on port 3000 by default).
   attu:
     container_name: milvus-attu
     image: zilliz/attu:v2.6

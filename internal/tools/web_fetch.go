@@ -15,7 +15,7 @@ import (
 const (
 	webFetchMaxBytes    = 512 * 1024 // 512 KB — trim before text extraction
 	webFetchMaxTextRune = 10_000     // character limit on extracted text returned to the model
-	webFetchTimeout     = 30 * time.Second
+	webFetchTimeout     = 10 * time.Second
 )
 
 type webFetchTool struct {
@@ -31,7 +31,7 @@ func NewWebFetch() core.Tool {
 
 func (webFetchTool) Name() string { return "web_fetch" }
 func (webFetchTool) Description() string {
-	return "Fallback web capabilities. Download a URL and return its plain-text content."
+	return "Fallback web capabilities, no javascript support. Download a URL and return its plain-text content."
 }
 func (webFetchTool) Schema() json.RawMessage {
 	return json.RawMessage(`{
