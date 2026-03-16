@@ -40,6 +40,7 @@ func buildSupervisor(
 	mem core.MemoryStore,
 	log *slog.Logger,
 	verbosity int,
+	noFsIO, noWeb bool,
 ) *multiagent.Supervisor {
 	model := core.ModelConfig{
 		Provider:    provider,
@@ -51,9 +52,9 @@ func buildSupervisor(
 	supervisorTools := []core.Tool{
 		tools.NewListDir(),
 		tools.NewReadFile(),
-		//tools.NewWriteFile(),
-		//tools.NewEditFile(),
-		//tools.NewShellExec(cfg.ShellExec),
+		tools.NewWriteFile(),
+		tools.NewEditFile(),
+		tools.NewShellExec(cfg.ShellExec),
 	}
 	if mem != nil {
 		supervisorTools = append(supervisorTools,
@@ -66,13 +67,14 @@ func buildSupervisor(
 		tools.NewBrowserSearch(cfg.BrowserlessURL),
 		tools.NewBrowserContent(cfg.BrowserlessURL),
 		tools.NewBrowserScreenshot(cfg.BrowserlessURL),
-		// tools.NewWebFetch(),
+		tools.NewWebFetch(),
 	)
 	if cfg.TelegramToken != "" {
 		supervisorTools = append(supervisorTools,
 			tools.NewTelegramSend(cfg.TelegramToken, cfg.TelegramChatID),
 		)
 	}
+	supervisorTools = filterTools(supervisorTools, noFsIO, noWeb)
 
 	var callbacks core.CallbackChain
 	if verbosity > 0 {
@@ -100,4 +102,23 @@ func buildSupervisor(
 
 	routerRules := map[string][]string{}
 	return multiagent.New(supervisorAgent, pool, multiagent.NewKeywordRouter(routerRules))
+}
+
+// filterTools returns a copy of tools with destructive fs tools and/or browser tools removed when noFsIO/noWeb are set.
+func filterTools(list []core.Tool, noFsIO, noWeb bool) []core.Tool {
+	if !noFsIO && !noWeb {
+		return list
+	}
+	out := make([]core.Tool, 0, len(list))
+	for _, t := range list {
+		n := t.Name()
+		if noFsIO && (n == "write_file" || n == "edit_file" || n == "shell_exec") {
+			continue
+		}
+		if noWeb && (n == "browser_search" || n == "browser_content" || n == "browser_screenshot") {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
 }

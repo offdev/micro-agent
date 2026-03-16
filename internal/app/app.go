@@ -18,11 +18,13 @@ import (
 // Run starts the application: applies workdir, builds supervisor and channels,
 // then runs the multi-channel loop until ctx is cancelled.
 // interactive and daemon select channel set; verbosity is passed to the supervisor logger.
+// noFsIO and noWeb disable destructive fs tools and browser tools for the supervisor (and any sub-agents).
 func Run(
 	ctx context.Context,
 	cfg config.Config,
 	interactive, daemon bool,
 	verbosity int,
+	noFsIO, noWeb bool,
 ) error {
 	if err := applyWorkdir(cfg.Workdir); err != nil {
 		return fmt.Errorf("workdir: %w", err)
@@ -43,7 +45,7 @@ func Run(
 		slog.Warn("long-term memory unavailable", "err", err)
 	}
 
-	supervisor := buildSupervisor(cfg, provider, memStore, log, verbosity)
+	supervisor := buildSupervisor(cfg, provider, memStore, log, verbosity, noFsIO, noWeb)
 
 	sessions := memory.NewSessionStore(cfg.MaxMessages)
 	tree := memory.NewConversationTree()

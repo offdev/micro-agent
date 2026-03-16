@@ -32,6 +32,11 @@
 //	CRON_ENABLED           enable cron/heartbeat channel      (default: false)
 //	HEARTBEAT_FILE         heartbeat content file path        (default: HEARTBEAT.md in cwd)
 //	CRON_INTERVAL          cron tick interval (e.g. "1m")     (default: 1m)
+//
+// Tool restriction flags (apply to supervisor and any sub-agents):
+//
+//	--no-fs-io   disable destructive filesystem tools (write_file, edit_file, shell_exec)
+//	--no-web     disable browser tools (browser_search, browser_content, browser_screenshot)
 package main
 
 import (
@@ -54,12 +59,13 @@ func main() {
 func run() error {
 	verbosity := logger.ParseVerbosity()
 	interactive, daemon := parseMode()
+	noFsIO, noWeb := parseToolFlags()
 	cfg := config.Load()
 
 	_, closeLog := logger.Setup(verbosity, cfg.LogFile, daemon)
 	defer closeLog()
 
-	return app.Run(context.Background(), cfg, interactive, daemon, verbosity)
+	return app.Run(context.Background(), cfg, interactive, daemon, verbosity, noFsIO, noWeb)
 }
 
 // parseMode returns runtime mode flags from os.Args.
@@ -71,6 +77,19 @@ func parseMode() (interactive, daemon bool) {
 			daemon = true
 		case "--interactive", "-interactive":
 			interactive = true
+		}
+	}
+	return
+}
+
+// parseToolFlags returns tool restriction flags from os.Args.
+func parseToolFlags() (noFsIO, noWeb bool) {
+	for _, arg := range os.Args[1:] {
+		switch arg {
+		case "--no-fs-io":
+			noFsIO = true
+		case "--no-web":
+			noWeb = true
 		}
 	}
 	return
