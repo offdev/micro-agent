@@ -75,7 +75,7 @@ router := multiagent.NewKeywordRouter(map[string][]string{
 })
 ```
 
-Iterates rules in registration order; returns the first agent whose keyword list contains a case-insensitive substring match with the task.
+Returns the first agent whose keyword list contains a case-insensitive substring match with the task.
 
 #### LLMRouter
 

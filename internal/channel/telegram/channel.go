@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -326,6 +327,40 @@ func escapeHTML(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
+// postJSON POSTs JSON to c.apiURL+urlPath and returns an error including response body on non-2xx.
+func (c *Channel) postJSON(ctx context.Context, urlPath string, payload any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("telegram: marshal: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL+urlPath, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("telegram: build request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("telegram: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return c.httpError(resp, urlPath)
+	}
+	return nil
+}
+
+func (c *Channel) httpError(resp *http.Response, op string) error {
+	body, _ := io.ReadAll(resp.Body)
+	const maxBodyLen = 2048
+	if len(body) > maxBodyLen {
+		body = append(body[:maxBodyLen-3], '.', '.', '.')
+	}
+	if len(body) == 0 {
+		return fmt.Errorf("telegram: %s HTTP %d", op, resp.StatusCode)
+	}
+	return fmt.Errorf("telegram: %s HTTP %d: %s", op, resp.StatusCode, string(body))
+}
+
 // sendMessage calls the Telegram Bot API sendMessage endpoint.
 // When parseMode is "HTML" and !skipEscape, text is escaped so literal <, >, & do not break parsing.
 // skipEscape is true when text was already converted and escaped by markdownToHTML.
@@ -337,49 +372,10 @@ func (c *Channel) sendMessage(ctx context.Context, chatID int64, text, parseMode
 	if parseMode != "" {
 		payload.ParseMode = parseMode
 	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("telegram: marshal send: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		c.apiURL+"/sendMessage", bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("telegram: build sendMessage request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("telegram: sendMessage: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("telegram: sendMessage HTTP %d", resp.StatusCode)
-	}
-	return nil
+	return c.postJSON(ctx, "/sendMessage", payload)
 }
 
 // sendChatAction calls the Telegram Bot API sendChatAction endpoint (e.g. action "typing").
 func (c *Channel) sendChatAction(ctx context.Context, chatID int64, action string) error {
-	body, err := json.Marshal(map[string]interface{}{"chat_id": chatID, "action": action})
-	if err != nil {
-		return fmt.Errorf("telegram: marshal sendChatAction: %w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		c.apiURL+"/sendChatAction", bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("telegram: build sendChatAction request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("telegram: sendChatAction: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("telegram: sendChatAction HTTP %d", resp.StatusCode)
-	}
-	return nil
+	return c.postJSON(ctx, "/sendChatAction", map[string]interface{}{"chat_id": chatID, "action": action})
 }

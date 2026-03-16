@@ -76,6 +76,17 @@ func (c *Conversation) Append(msg Message) {
 	c.Messages = append(c.Messages, msg)
 }
 
+// LastMessageContent returns the Content of the most recent message with the given role, or "" if none.
+// Index-based backward loop; no allocation.
+func LastMessageContent(msgs []Message, role Role) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == role {
+			return msgs[i].Content
+		}
+	}
+	return ""
+}
+
 // Clone returns a shallow copy of the conversation with an independent message slice.
 func (c *Conversation) Clone() *Conversation {
 	msgs := make([]Message, len(c.Messages))

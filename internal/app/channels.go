@@ -3,8 +3,6 @@ package app
 
 import (
 	"fmt"
-	"os"
-	"strings"
 
 	"offdev/micro-agent-go/internal/channel"
 	"offdev/micro-agent-go/internal/channel/cli"
@@ -54,9 +52,5 @@ func loadHeartbeatContent(path string) string {
 	if path == "" {
 		path = "HEARTBEAT.md"
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "HEARTBEAT: periodic agent tick. Review current goals and continue autonomous work."
-	}
-	return strings.TrimSpace(string(data))
+	return readOptionalFile(path, "HEARTBEAT: periodic agent tick. Review current goals and continue autonomous work.")
 }

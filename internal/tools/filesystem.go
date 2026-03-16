@@ -184,13 +184,16 @@ func (listDirTool) Execute(_ context.Context, params json.RawMessage) (string, e
 
 	var sb strings.Builder
 	for _, e := range entries {
-		info, _ := e.Info()
 		if e.IsDir() {
 			fmt.Fprintf(&sb, "%s/\n", e.Name())
-		} else if info != nil {
-			fmt.Fprintf(&sb, "%s  (%d bytes)\n", e.Name(), info.Size())
 		} else {
-			fmt.Fprintf(&sb, "%s\n", e.Name())
+			// Info() only for files to show size; avoids extra stat per dir (P1.3).
+			info, _ := e.Info()
+			if info != nil {
+				fmt.Fprintf(&sb, "%s  (%d bytes)\n", e.Name(), info.Size())
+			} else {
+				fmt.Fprintf(&sb, "%s\n", e.Name())
+			}
 		}
 	}
 	return sb.String(), nil

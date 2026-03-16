@@ -257,21 +257,26 @@ func (t *telegramSendTool) postJSON(ctx context.Context, endpoint string, payloa
 		return fmt.Errorf("telegram_send: %w", err)
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, readErr := io.ReadAll(resp.Body)
-		if readErr != nil {
-			return fmt.Errorf("telegram_send: HTTP %d (failed to read body: %v)", resp.StatusCode, readErr)
-		}
-
-		const maxBodyLen = 2048
-		if len(body) > maxBodyLen {
-			body = append(body[:maxBodyLen-3], '.', '.', '.')
-		}
-
-		return fmt.Errorf("telegram_send: HTTP %d: %s", resp.StatusCode, string(body))
+	if err := t.checkRespError(resp); err != nil {
+		return err
 	}
 	return nil
+}
+
+// checkRespError reads the response body on non-200 and returns a formatted error.
+func (t *telegramSendTool) checkRespError(resp *http.Response) error {
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	body, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		return fmt.Errorf("telegram_send: HTTP %d (failed to read body: %v)", resp.StatusCode, readErr)
+	}
+	const maxBodyLen = 2048
+	if len(body) > maxBodyLen {
+		body = append(body[:maxBodyLen-3], '.', '.', '.')
+	}
+	return fmt.Errorf("telegram_send: HTTP %d: %s", resp.StatusCode, string(body))
 }
 
 func (t *telegramSendTool) postMultipart(ctx context.Context, endpoint string, fields map[string]string, fileField, filePath string) error {
@@ -314,19 +319,5 @@ func (t *telegramSendTool) postMultipart(ctx context.Context, endpoint string, f
 		return fmt.Errorf("telegram_send: %w", err)
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, readErr := io.ReadAll(resp.Body)
-		if readErr != nil {
-			return fmt.Errorf("telegram_send: HTTP %d (failed to read body: %v)", resp.StatusCode, readErr)
-		}
-
-		const maxBodyLen = 2048
-		if len(body) > maxBodyLen {
-			body = append(body[:maxBodyLen-3], '.', '.', '.')
-		}
-
-		return fmt.Errorf("telegram_send: HTTP %d: %s", resp.StatusCode, string(body))
-	}
-	return nil
+	return t.checkRespError(resp)
 }

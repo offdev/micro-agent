@@ -54,10 +54,10 @@ func (lc *LogCallback) BeforeLLMCall(ctx context.Context, messages []Message) ([
 	if lc.verbosity >= 3 {
 		lc.log.Log(ctx, LevelTrace, "llm call",
 			"message_count", len(messages),
-			"message_user", getLastUserMessage(messages),
+			"message_user", LastMessageContent(messages, RoleUser),
 		)
 	} else if lc.verbosity >= 2 {
-		lastUserMessage := getLastUserMessage(messages)
+		lastUserMessage := LastMessageContent(messages, RoleUser)
 		lc.log.DebugContext(ctx, "llm call",
 			"message_count", len(messages),
 			"message_user", truncate(lastUserMessage, summaryCutoff),
@@ -208,58 +208,3 @@ func truncate(s string, n int) string {
 	return s[:n] + "…"
 }
 
-// sanitizeLogString replaces line breaks with literal "\n" so that single-line
-// log formats are not broken, without mutating original message content.
-func sanitizeLogString(s string) string {
-	// Normalize CRLF first, then remaining CR or LF.
-	s = strings.ReplaceAll(s, "\r\n", "\\n")
-	s = strings.ReplaceAll(s, "\n", "\\n")
-	s = strings.ReplaceAll(s, "\r", "\\n")
-	return s
-}
-
-// logMessage is a compact representation of a Message for logging.
-type logMessage struct {
-	Role         Role     `json:"role"`
-	Content      string   `json:"content,omitempty"`
-	ToolCalls    int      `json:"tool_calls,omitempty"`
-	ToolCallIDs  []string `json:"tool_call_ids,omitempty"`
-	ToolCallName []string `json:"tool_call_names,omitempty"`
-}
-
-// serializeMessages produces a truncated, log-friendly snapshot of the message slice.
-func serializeMessages(messages []Message) []logMessage {
-	out := make([]logMessage, 0, len(messages))
-	for _, m := range messages {
-		lm := logMessage{
-			Role:    m.Role,
-			Content: sanitizeLogString(truncate(m.Content, summaryCutoff)),
-		}
-		if len(m.ToolCalls) > 0 {
-			lm.ToolCalls = len(m.ToolCalls)
-			lm.ToolCallIDs = make([]string, len(m.ToolCalls))
-			lm.ToolCallName = make([]string, len(m.ToolCalls))
-			for i, tc := range m.ToolCalls {
-				lm.ToolCallIDs[i] = tc.ID
-				lm.ToolCallName[i] = tc.Name
-			}
-		}
-		out = append(out, lm)
-	}
-	return out
-}
-
-// getLastUserMessage returns the most recent message with RoleUser, or nil if none.
-func getLastUserMessage(messages []Message) string {
-	return getLastResponse(messages, RoleUser)
-}
-
-// getLastResponse returns the most recent message with the given role, or nil if none.
-func getLastResponse(messages []Message, role Role) string {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == role {
-			return messages[i].Content
-		}
-	}
-	return ""
-}

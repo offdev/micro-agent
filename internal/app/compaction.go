@@ -37,13 +37,7 @@ func runSummarizeCompaction(ctx context.Context, supervisor *multiagent.Supervis
 	if err != nil {
 		return nil
 	}
-	var summaryContent string
-	for i := len(out.Messages) - 1; i >= 0; i-- {
-		if out.Messages[i].Role == core.RoleAssistant && out.Messages[i].Content != "" {
-			summaryContent = out.Messages[i].Content
-			break
-		}
-	}
+	summaryContent := core.LastMessageContent(out.Messages, core.RoleAssistant)
 	if summaryContent == "" {
 		return nil
 	}

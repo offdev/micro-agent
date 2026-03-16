@@ -91,11 +91,9 @@ func (t *spawnAgentTool) Execute(ctx context.Context, params json.RawMessage) (s
 			ch <- outcome{err: fmt.Errorf("agent %s: %w", agentName, err)}
 			return
 		}
-		for i := len(conv.Messages) - 1; i >= 0; i-- {
-			if conv.Messages[i].Role == core.RoleAssistant && conv.Messages[i].Content != "" {
-				ch <- outcome{text: conv.Messages[i].Content}
-				return
-			}
+		if text := core.LastMessageContent(conv.Messages, core.RoleAssistant); text != "" {
+			ch <- outcome{text: text}
+			return
 		}
 		ch <- outcome{}
 	}()

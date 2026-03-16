@@ -30,6 +30,7 @@ type inboundEnvelope struct {
 // runMultiChannel fans messages from all channels into a fixed-size goroutine pool.
 // Each channel runs its own receive goroutine. The CLI channel handles /fork inline.
 // Context cancellation propagates into all goroutines for clean shutdown.
+// Returns nil when context is cancelled and all receiver goroutines have exited.
 func runMultiChannel(
 	ctx context.Context,
 	cancel context.CancelFunc,
@@ -47,9 +48,15 @@ func runMultiChannel(
 		ch := ch
 		wg.Add(1)
 		if ch.ID() == channelIDCLI {
-			go runCLIReceiver(ctx, cancel, ch, router, sessions, tree, inbound, &wg)
+			cliID := ch.ID()
+			go runReceiver(ctx, cancel, ch, router, inbound, &wg, receiverOpts{
+				getSessionKey: func(*channel.InboundMessage) string { return cliID },
+				onRecvErr:    cancel,
+			})
 		} else {
-			go runReceiver(ctx, ch, router, inbound, &wg)
+			go runReceiver(ctx, cancel, ch, router, inbound, &wg, receiverOpts{
+				getSessionKey: func(msg *channel.InboundMessage) string { return msg.SessionID },
+			})
 		}
 	}
 
@@ -70,59 +77,33 @@ func runMultiChannel(
 	return nil
 }
 
-func runCLIReceiver(
-	ctx context.Context,
-	cancel context.CancelFunc,
-	ch channel.Channel,
-	router *channel.SessionRouter,
-	sessions *memory.SessionStore,
-	tree *memory.ConversationTree,
-	inbound chan<- inboundEnvelope,
-	wg *sync.WaitGroup,
-) {
-	defer wg.Done()
-	currentSessionID := ch.ID()
-
-	for {
-		msg, err := ch.Receive(ctx)
-		if err != nil {
-			if ctx.Err() == nil {
-				cancel()
-			}
-			return
-		}
-
-		if msg.Content == "" {
-			continue
-		}
-
-		key := router.Key(ch.ID(), currentSessionID)
-		select {
-		case inbound <- inboundEnvelope{ch: ch, msg: msg, sessionKey: key}:
-		case <-ctx.Done():
-			return
-		}
-	}
+type receiverOpts struct {
+	getSessionKey func(msg *channel.InboundMessage) string
+	onRecvErr     func() // called on Receive error when ctx not cancelled (e.g. cancel for CLI)
 }
 
 func runReceiver(
 	ctx context.Context,
+	cancel context.CancelFunc,
 	ch channel.Channel,
 	router *channel.SessionRouter,
 	inbound chan<- inboundEnvelope,
 	wg *sync.WaitGroup,
+	opts receiverOpts,
 ) {
 	defer wg.Done()
-
 	for {
 		msg, err := ch.Receive(ctx)
 		if err != nil {
+			if opts.onRecvErr != nil && ctx.Err() == nil {
+				opts.onRecvErr()
+			}
 			return
 		}
 		if msg.Content == "" {
 			continue
 		}
-		key := router.Key(ch.ID(), msg.SessionID)
+		key := router.Key(ch.ID(), opts.getSessionKey(msg))
 		select {
 		case inbound <- inboundEnvelope{ch: ch, msg: msg, sessionKey: key}:
 		case <-ctx.Done():
@@ -192,11 +173,8 @@ func processMessage(
 
 	// On CLI the reply was already displayed via StreamChunks; skip Send. Other channels need Send.
 	if env.ch.ID() != channelIDCLI {
-		for i := len(result.Messages) - 1; i >= 0; i-- {
-			if result.Messages[i].Role == core.RoleAssistant {
-				_ = env.ch.Send(ctx, outboundMsg(env, result.Messages[i].Content))
-				break
-			}
+		if content := core.LastMessageContent(result.Messages, core.RoleAssistant); content != "" {
+			_ = env.ch.Send(ctx, outboundMsg(env, content))
 		}
 	}
 }

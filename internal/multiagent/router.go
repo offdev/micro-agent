@@ -76,8 +76,8 @@ func (r *LLMRouter) Route(ctx context.Context, task string, agents map[string]*c
 }
 
 // KeywordRouter is a deterministic, zero-latency router.
-// It iterates rules in registration order and returns the first agent whose
-// keyword list contains a case-insensitive substring match with task.
+// It returns the first agent whose keyword list contains a case-insensitive
+// substring match with task.
 //
 // rules maps agent name → list of keywords.
 type KeywordRouter struct {

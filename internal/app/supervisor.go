@@ -2,9 +2,7 @@ package app
 
 import (
 	"log/slog"
-	"os"
 	"path/filepath"
-	"strings"
 
 	"offdev/micro-agent-go/internal/config"
 	"offdev/micro-agent-go/internal/core"
@@ -13,25 +11,16 @@ import (
 	"offdev/micro-agent-go/internal/tools"
 )
 
-const fallbackInstructions = "Your are Mu. Give direct, useful answers. Keep reasoning concise. Do not loop, do not repeat yourself, and do not pad. " +
+const fallbackInstructions = "You are Mu. Give direct, useful answers. Keep reasoning concise. Do not loop, do not repeat yourself, and do not pad. " +
 	"If context is missing, say what is missing in one sentence and continue with the best reasonable assumption."
 
 func loadSystemInstructions(cfg config.Config) string {
 	path := filepath.Join(filepath.Dir(cfg.Workdir), "SYSTEM.md")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
+	return readOptionalFile(path, "")
 }
 
 func loadAgentsMD(cfg config.Config) string {
-	path := filepath.Join(cfg.Workdir, "AGENTS.md")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
+	return readOptionalFile(filepath.Join(cfg.Workdir, "AGENTS.md"), "")
 }
 
 func buildSupervisor(
@@ -74,7 +63,7 @@ func buildSupervisor(
 			tools.NewTelegramSend(cfg.TelegramToken, cfg.TelegramChatID),
 		)
 	}
-	supervisorTools = filterTools(supervisorTools, noFsIO, noWeb)
+	supervisorTools = excludeRestrictedTools(supervisorTools, noFsIO, noWeb)
 
 	var callbacks core.CallbackChain
 	if verbosity > 0 {
@@ -104,8 +93,8 @@ func buildSupervisor(
 	return multiagent.New(supervisorAgent, pool, multiagent.NewKeywordRouter(routerRules))
 }
 
-// filterTools returns a copy of tools with destructive fs tools and/or browser tools removed when noFsIO/noWeb are set.
-func filterTools(list []core.Tool, noFsIO, noWeb bool) []core.Tool {
+// excludeRestrictedTools returns a copy of tools with fs/browser tools excluded when noFsIO/noWeb are set.
+func excludeRestrictedTools(list []core.Tool, noFsIO, noWeb bool) []core.Tool {
 	if !noFsIO && !noWeb {
 		return list
 	}
