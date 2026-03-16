@@ -32,6 +32,21 @@ type CompletionRequest struct {
 
 	// Temperature controls sampling randomness. 0 uses the provider default.
 	Temperature float32
+
+	// TopP is nucleus sampling threshold. 0 uses the provider default.
+	TopP float32
+
+	// TopK limits sampling to the top K tokens. 0 uses the provider default.
+	TopK int
+
+	// MinP is minimum token probability threshold. 0 uses the provider default.
+	MinP float32
+
+	// PresencePenalty penalises tokens present in the context. 0 uses the provider default.
+	PresencePenalty float32
+
+	// RepetitionPenalty penalises token repetition. 0 uses the provider default.
+	RepetitionPenalty float32
 }
 
 // Response is the result of a non-streaming LLM completion.

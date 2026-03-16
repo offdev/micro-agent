@@ -22,7 +22,7 @@ Default target: `llama-server` running on `localhost:8080`, GPU-accelerated on a
 provider := llamacpp.New("")  // uses http://localhost:8080
 provider := llamacpp.New("http://localhost:8080")
 
-// Synchronous completion
+// Synchronous completion (TopP, TopK, MinP, PresencePenalty, RepetitionPenalty optional; 0 = server default)
 resp, err := provider.Complete(ctx, &core.CompletionRequest{
     Model:       "default",
     Messages:    conv.Messages,

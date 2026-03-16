@@ -18,6 +18,11 @@ type Config struct {
 	LlamaURL            string
 	Model               string
 	MaxTokens           int
+	TopP                float32
+	TopK                int
+	MinP                float32
+	PresencePenalty     float32
+	RepetitionPenalty   float32
 	MaxMessages         int
 	CompactionStrategy  string
 	CompactionThreshold int
@@ -49,16 +54,21 @@ type fileConfig struct {
 }
 
 type defaultSection struct {
-	Provider            string `json:"provider"`
-	Model               string `json:"model"`
-	BaseURL             string `json:"base_url"`
-	MaxTokens           *int   `json:"max_tokens"`
-	MaxMessages         *int   `json:"max_messages"`
-	CompactionStrategy  string `json:"compaction_strategy"`
-	CompactionThreshold *int   `json:"compaction_threshold"`
-	Workdir             string `json:"workdir"`
-	LogFile             string `json:"log_file"`
-	ShellExec           *bool  `json:"shell_exec"`
+	Provider            string   `json:"provider"`
+	Model               string   `json:"model"`
+	BaseURL             string   `json:"base_url"`
+	MaxTokens           *int     `json:"max_tokens"`
+	MaxMessages         *int     `json:"max_messages"`
+	CompactionStrategy  string   `json:"compaction_strategy"`
+	CompactionThreshold *int     `json:"compaction_threshold"`
+	Workdir             string   `json:"workdir"`
+	LogFile             string   `json:"log_file"`
+	ShellExec           *bool    `json:"shell_exec"`
+	TopP                *float64 `json:"top_p"`
+	TopK                *int     `json:"top_k"`
+	MinP                *float64 `json:"min_p"`
+	PresencePenalty     *float64 `json:"presence_penalty"`
+	RepetitionPenalty   *float64 `json:"repetition_penalty"`
 }
 
 type llamacppSection struct {
@@ -176,6 +186,11 @@ func resolve(fc fileConfig) Config {
 
 	model := envOr("AGENT_MODEL", strOr(def.Model, "default"))
 	shellExec := envBool("SHELL_EXEC", boolPtrOr(def.ShellExec, false))
+	topP := float32(envFloat("AGENT_TOP_P", float64PtrOr(def.TopP, 0)))
+	topK := envInt("AGENT_TOP_K", intPtrOr(def.TopK, 0))
+	minP := float32(envFloat("AGENT_MIN_P", float64PtrOr(def.MinP, 0)))
+	presencePenalty := float32(envFloat("AGENT_PRESENCE_PENALTY", float64PtrOr(def.PresencePenalty, 0)))
+	repetitionPenalty := float32(envFloat("AGENT_REPETITION_PENALTY", float64PtrOr(def.RepetitionPenalty, 0)))
 
 	var telegramToken string
 	var telegramChatID int64
@@ -202,6 +217,11 @@ func resolve(fc fileConfig) Config {
 		LlamaURL:            baseURL,
 		Model:               model,
 		MaxTokens:           maxTokens,
+		TopP:                topP,
+		TopK:                topK,
+		MinP:                minP,
+		PresencePenalty:     presencePenalty,
+		RepetitionPenalty:   repetitionPenalty,
 		MaxMessages:         maxMessages,
 		CompactionStrategy:  compactionStrategy,
 		CompactionThreshold: compactionThreshold,
@@ -296,6 +316,22 @@ func intPtrOr(p *int, def int) int {
 }
 
 func boolPtrOr(p *bool, def bool) bool {
+	if p != nil {
+		return *p
+	}
+	return def
+}
+
+func envFloat(key string, fallback float64) float64 {
+	if v := os.Getenv(key); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return f
+		}
+	}
+	return fallback
+}
+
+func float64PtrOr(p *float64, def float64) float64 {
 	if p != nil {
 		return *p
 	}

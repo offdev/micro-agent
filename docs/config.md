@@ -16,7 +16,7 @@ Configuration is loaded from a JSON file and environment variables. **Environmen
 
 | Top-level key | Description |
 |---------------|-------------|
-| `default` | Provider, model, base_url, max_tokens, workdir, log_file, compaction, shell_exec |
+| `default` | Provider, model, base_url, max_tokens, workdir, log_file, compaction, shell_exec, top_p, top_k, min_p, presence_penalty, repetition_penalty |
 | `llamacpp` | host, port — used to build base URL when `default.base_url` is absent |
 | `memory` | backend, path, embed — long-term memory DB path and whether to use embeddings (default true) |
 | `channels` | telegram (token, chat_id), cron (enabled, interval, heartbeat_file) |
@@ -64,6 +64,11 @@ Env always overrides the config file. Common variables:
 | `AGENT_MODEL` | Model name | `default` |
 | `AGENT_MAX_TOKENS` | Max tokens per call | `8192` |
 | `AGENT_MAX_MESSAGES` | Max messages per session (0 = unlimited) | `0` |
+| `AGENT_TOP_P` | Nucleus sampling threshold (0 = provider default) | `0` |
+| `AGENT_TOP_K` | Top-K sampling (0 = provider default) | `0` |
+| `AGENT_MIN_P` | Minimum token probability (0 = provider default) | `0` |
+| `AGENT_PRESENCE_PENALTY` | Presence penalty (0 = provider default) | `0` |
+| `AGENT_REPETITION_PENALTY` | Repetition penalty (0 = provider default) | `0` |
 | `WORKDIR` | Working directory | `~/.micro-agent/workdir` |
 | `MEMORY_DB` | SQLite DB path used only by the cron channel for tick persistence | `~/.micro-agent/mem.db` |
 | `MEMORY_EMBED` | Enable Milvus-backed semantic memory (requires backend `/v1/embeddings`) | `true` |

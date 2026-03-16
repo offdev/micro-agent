@@ -130,12 +130,17 @@ type oaiTool struct {
 }
 
 type chatRequest struct {
-	Model       string       `json:"model"`
-	Messages    []oaiMessage `json:"messages"`
-	Tools       []oaiTool    `json:"tools,omitempty"`
-	MaxTokens   int          `json:"max_tokens,omitempty"`
-	Temperature float32      `json:"temperature,omitempty"`
-	Stream      bool         `json:"stream"`
+	Model             string       `json:"model"`
+	Messages          []oaiMessage `json:"messages"`
+	Tools             []oaiTool    `json:"tools,omitempty"`
+	MaxTokens         int          `json:"max_tokens,omitempty"`
+	Temperature       float32      `json:"temperature,omitempty"`
+	TopP              *float32     `json:"top_p,omitempty"`
+	TopK              *int         `json:"top_k,omitempty"`
+	MinP              *float32     `json:"min_p,omitempty"`
+	PresencePenalty   *float32     `json:"presence_penalty,omitempty"`
+	RepetitionPenalty *float32     `json:"repetition_penalty,omitempty"`
+	Stream            bool         `json:"stream"`
 }
 
 type chatResponse struct {
@@ -421,7 +426,7 @@ func (p *Provider) buildChatRequest(req *core.CompletionRequest, stream bool) ch
 		}
 	}
 
-	return chatRequest{
+	cr := chatRequest{
 		Model:       req.Model,
 		Messages:    msgs,
 		Tools:       tools,
@@ -429,6 +434,22 @@ func (p *Provider) buildChatRequest(req *core.CompletionRequest, stream bool) ch
 		Temperature: req.Temperature,
 		Stream:      stream,
 	}
+	if req.TopP != 0 {
+		cr.TopP = &req.TopP
+	}
+	if req.TopK != 0 {
+		cr.TopK = &req.TopK
+	}
+	if req.MinP != 0 {
+		cr.MinP = &req.MinP
+	}
+	if req.PresencePenalty != 0 {
+		cr.PresencePenalty = &req.PresencePenalty
+	}
+	if req.RepetitionPenalty != 0 {
+		cr.RepetitionPenalty = &req.RepetitionPenalty
+	}
+	return cr
 }
 
 func coreMessageToOAI(m core.Message) oaiMessage {

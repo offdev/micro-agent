@@ -65,10 +65,15 @@ type ToolDef struct {
 
 ```go
 type ModelConfig struct {
-    Provider    LLMProvider
-    Name        string
-    MaxTokens   int
-    Temperature float32
+    Provider         LLMProvider
+    Name             string
+    MaxTokens        int
+    Temperature      float32
+    TopP             float32   // nucleus sampling; 0 = provider default
+    TopK             int       // top-K sampling; 0 = provider default
+    MinP             float32   // min token probability; 0 = provider default
+    PresencePenalty  float32   // 0 = provider default
+    RepetitionPenalty float32  // 0 = provider default
 }
 ```
 

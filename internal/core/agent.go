@@ -79,11 +79,16 @@ func (a *Agent) Run(ctx context.Context, conv *Conversation, streamConsumer Stre
 
 		toolDefs := buildToolDefs(a.Tools)
 		req := &CompletionRequest{
-			Model:       a.Model.Name,
-			Messages:    messages,
-			Tools:       toolDefs,
-			MaxTokens:   a.Model.MaxTokens,
-			Temperature: a.Model.Temperature,
+			Model:            a.Model.Name,
+			Messages:         messages,
+			Tools:            toolDefs,
+			MaxTokens:        a.Model.MaxTokens,
+			Temperature:      a.Model.Temperature,
+			TopP:             a.Model.TopP,
+			TopK:             a.Model.TopK,
+			MinP:             a.Model.MinP,
+			PresencePenalty:  a.Model.PresencePenalty,
+			RepetitionPenalty: a.Model.RepetitionPenalty,
 		}
 
 		var resp *Response

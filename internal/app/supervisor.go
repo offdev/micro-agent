@@ -32,10 +32,15 @@ func buildSupervisor(
 	noFsIO, noWeb bool,
 ) *multiagent.Supervisor {
 	model := core.ModelConfig{
-		Provider:    provider,
-		Name:        cfg.Model,
-		MaxTokens:   cfg.MaxTokens,
-		Temperature: 0.7,
+		Provider:          provider,
+		Name:              cfg.Model,
+		MaxTokens:         cfg.MaxTokens,
+		Temperature:       1.0,
+		TopP:              0.95,
+		TopK:              20,
+		MinP:              0.0,
+		PresencePenalty:   1.5,
+		RepetitionPenalty: 1.0,
 	}
 
 	supervisorTools := []core.Tool{
