@@ -17,6 +17,7 @@ func NewCodeAgent(model core.ModelConfig) *core.Agent {
 		Tools: []core.Tool{
 			tools.NewReadFile(),
 			tools.NewWriteFile(),
+			tools.NewAppendFile(),
 			tools.NewEditFile(),
 			tools.NewListDir(),
 			tools.NewRunTests(),
@@ -71,6 +72,7 @@ func NewWriteAgent(model core.ModelConfig) *core.Agent {
 		Tools: []core.Tool{
 			tools.NewReadFile(),
 			tools.NewWriteFile(),
+			tools.NewAppendFile(),
 			tools.NewEditFile(),
 		},
 	}
@@ -88,6 +90,7 @@ func NewDataAgent(model core.ModelConfig) *core.Agent {
 		Tools: []core.Tool{
 			tools.NewReadFile(),
 			tools.NewWriteFile(),
+			tools.NewAppendFile(),
 			tools.NewShellExec(true),
 		},
 	}

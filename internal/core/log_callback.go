@@ -167,6 +167,8 @@ func toolSummary(call ToolCall) string {
 		return kv("action", "read", "path", str("path"))
 	case "write_file":
 		return kv("action", "write", "path", str("path"))
+	case "append_file":
+		return kv("action", "append", "path", str("path"))
 	case "edit_file":
 		return kv("action", "edit", "path", str("path"))
 	case "list_dir":

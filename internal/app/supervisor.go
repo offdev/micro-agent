@@ -42,6 +42,7 @@ func buildSupervisor(
 		tools.NewListDir(),
 		tools.NewReadFile(),
 		tools.NewWriteFile(),
+		tools.NewAppendFile(),
 		tools.NewEditFile(),
 		tools.NewShellExec(cfg.ShellExec),
 	}
@@ -101,7 +102,7 @@ func excludeRestrictedTools(list []core.Tool, noFsIO, noWeb bool) []core.Tool {
 	out := make([]core.Tool, 0, len(list))
 	for _, t := range list {
 		n := t.Name()
-		if noFsIO && (n == "write_file" || n == "edit_file" || n == "shell_exec") {
+		if noFsIO && (n == "write_file" || n == "append_file" || n == "edit_file" || n == "shell_exec") {
 			continue
 		}
 		if noWeb && (n == "browser_search" || n == "browser_content" || n == "browser_screenshot") {

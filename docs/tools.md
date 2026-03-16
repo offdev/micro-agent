@@ -17,23 +17,34 @@ shell execution. All tools satisfy the `core.Tool` interface and are safe for co
 
 ### read_file
 
-Reads and returns the full contents of a file.
+Reads file contents. Use optional `offset` and `max_bytes` to read large files in chunks without loading the whole file into one tool result.
 
 ```json
 { "path": "/path/to/file" }
+{ "path": "/path/to/file", "offset": 0, "max_bytes": 50000 }
 ```
 
-Returns the file contents as a string. Errors on missing file or permission denied.
+Returns the file contents (or a chunk). If the read is truncated, a trailing line reports total file size and bytes shown. Errors on missing file or permission denied.
 
 ### write_file
 
-Writes content to a file, creating the file and any missing parent directories.
+Writes content to a file, creating the file and any missing parent directories. For very large content, prefer multiple `append_file` calls to avoid huge tool payloads.
 
 ```json
 { "path": "/path/to/file", "content": "file contents" }
 ```
 
 Returns `"wrote N bytes to /path/to/file"` on success.
+
+### append_file
+
+Appends content to a file. Creates the file (and parent directories) if it does not exist. Use repeatedly to write large files in chunks so the LLM does not send one huge payload.
+
+```json
+{ "path": "/path/to/file", "content": "chunk to append" }
+```
+
+Returns `"appended N bytes to path"` on success.
 
 ### edit_file
 
