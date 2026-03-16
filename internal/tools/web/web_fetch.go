@@ -1,10 +1,11 @@
-package tools
+package web
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -30,9 +31,11 @@ func NewWebFetch() core.Tool {
 }
 
 func (webFetchTool) Name() string { return "web_fetch" }
+
 func (webFetchTool) Description() string {
 	return "Fallback web capabilities, no javascript support. Download a URL and return its plain-text content."
 }
+
 func (webFetchTool) Schema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
@@ -66,9 +69,7 @@ func (t *webFetchTool) Execute(ctx context.Context, params json.RawMessage) (str
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("web_fetch: HTTP %d from %s", resp.StatusCode, p.URL)
-	}
+	status := resp.StatusCode
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, webFetchMaxBytes))
 	if err != nil {
@@ -87,7 +88,18 @@ func (t *webFetchTool) Execute(ctx context.Context, params json.RawMessage) (str
 	if len(runes) > webFetchMaxTextRune {
 		text = string(runes[:webFetchMaxTextRune]) + "\n[truncated]"
 	}
-	return text, nil
+
+	if status >= 400 && status <= 599 {
+		slog.WarnContext(ctx, "web_fetch http error",
+			"status", status,
+			"url", p.URL,
+		)
+		if status == http.StatusNotFound {
+			return "", nil
+		}
+	}
+
+	return fmt.Sprintf("HTTP %d\n\n%s", status, text), nil
 }
 
 // extractText strips HTML tags and normalises whitespace.
@@ -109,7 +121,6 @@ func extractText(data []byte) string {
 			continue
 		}
 
-		// Scan to the closing '>'.
 		j := i + 1
 		for j < n && data[j] != '>' {
 			j++
@@ -119,7 +130,7 @@ func extractText(data []byte) string {
 			continue
 		}
 
-		raw := string(data[i+1 : j]) // content between '<' and '>'
+		raw := string(data[i+1 : j])
 		i = j + 1
 
 		tagLower := strings.ToLower(strings.TrimSpace(raw))
@@ -127,7 +138,6 @@ func extractText(data []byte) string {
 		if closing {
 			tagLower = tagLower[1:]
 		}
-		// Isolate the tag name.
 		tagName := tagLower
 		if idx := strings.IndexAny(tagName, " \t\n\r/"); idx >= 0 {
 			tagName = tagName[:idx]
@@ -149,7 +159,6 @@ func extractText(data []byte) string {
 		}
 	}
 
-	// Collapse blank lines and trim each line.
 	lines := strings.Split(sb.String(), "\n")
 	out := make([]string, 0, len(lines))
 	for _, line := range lines {
@@ -159,3 +168,4 @@ func extractText(data []byte) string {
 	}
 	return strings.Join(out, "\n")
 }
+

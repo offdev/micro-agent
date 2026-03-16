@@ -175,12 +175,6 @@ func toolSummary(call ToolCall) string {
 		return kv("path", str("path"))
 	case "shell_exec":
 		return kv("cmd", truncate(str("command"), 80))
-	case "run_tests":
-		pattern := str("pattern")
-		if pattern == "" {
-			pattern = "./..."
-		}
-		return kv("dir", str("dir"), "pattern", pattern)
 	case "memory_save":
 		return kv("key", str("key"))
 	case "memory_search":

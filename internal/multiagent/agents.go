@@ -5,8 +5,8 @@ import (
 	"offdev/micro-agent-go/internal/tools"
 )
 
-// NewCodeAgent returns a sub-agent specialised for code generation, review, and testing.
-// It has access to the filesystem tools and run_tests.
+// NewCodeAgent returns a sub-agent specialised for code generation and review.
+// It has access to the filesystem tools.
 func NewCodeAgent(model core.ModelConfig) *core.Agent {
 	return &core.Agent{
 		ID: "code",
@@ -20,7 +20,6 @@ func NewCodeAgent(model core.ModelConfig) *core.Agent {
 			tools.NewAppendFile(),
 			tools.NewEditFile(),
 			tools.NewListDir(),
-			tools.NewRunTests(),
 		},
 	}
 }

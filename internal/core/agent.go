@@ -10,6 +10,20 @@ import (
 // Complete only. Thinking deltas are for display only; the consumer must not persist them.
 type StreamConsumer func(d Delta)
 
+// emptyResponseMaxRetries limits how many times the agent will retry an LLM turn
+// that produced no content and no tool calls before failing the run.
+const emptyResponseMaxRetries = 2
+
+// emptyResponseRetryNudge is appended as a system message when retrying an empty
+// LLM response to force the model to emit either content or a tool call.
+const emptyResponseRetryNudge = `
+Your previous turn was empty. The task is not complete.
+You must do exactly one of the following:
+1. produce the next tool call, or
+2. provide a substantive assistant response, or
+3. explicitly state that the task is complete.
+Do not return an empty response.`
+
 // Agent is the central unit of execution. It wraps a system prompt, a model configuration,
 // a set of tools, optional long-term memory, and a callback chain.
 //
@@ -72,44 +86,60 @@ func (a *Agent) Run(ctx context.Context, conv *Conversation, streamConsumer Stre
 			return nil, err
 		}
 
-		messages, err := a.Callbacks.BeforeLLMCall(ctx, conv.Messages)
+		baseMessages, err := a.Callbacks.BeforeLLMCall(ctx, conv.Messages)
 		if err != nil {
 			return nil, err
 		}
 
 		toolDefs := buildToolDefs(a.Tools)
-		req := &CompletionRequest{
-			Model:            a.Model.Name,
-			Messages:         messages,
-			Tools:            toolDefs,
-			MaxTokens:        a.Model.MaxTokens,
-			Temperature:      a.Model.Temperature,
-			TopP:             a.Model.TopP,
-			TopK:             a.Model.TopK,
-			MinP:             a.Model.MinP,
-			PresencePenalty:  a.Model.PresencePenalty,
-			RepetitionPenalty: a.Model.RepetitionPenalty,
-		}
-
 		var resp *Response
-		if streamConsumer != nil {
-			resp, err = a.runStreamingTurn(ctx, req, streamConsumer)
-		} else {
-			resp, err = a.Model.Provider.Complete(ctx, req)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("agent %s: llm: %w", a.ID, err)
-		}
+		for attempt := 0; attempt <= emptyResponseMaxRetries; attempt++ {
+			messages := baseMessages
+			if attempt > 0 {
+				messages = make([]Message, len(baseMessages)+1)
+				copy(messages, baseMessages)
+				messages[len(baseMessages)] = Message{
+					Role:    RoleUser,
+					Content: emptyResponseRetryNudge,
+				}
+			}
 
-		if err := a.Callbacks.AfterLLMCall(ctx, resp); err != nil {
-			return nil, err
-		}
+			req := &CompletionRequest{
+				Model:             a.Model.Name,
+				Messages:          messages,
+				Tools:             toolDefs,
+				MaxTokens:         a.Model.MaxTokens,
+				Temperature:       a.Model.Temperature,
+				TopP:              a.Model.TopP,
+				TopK:              a.Model.TopK,
+				MinP:              a.Model.MinP,
+				PresencePenalty:   a.Model.PresencePenalty,
+				RepetitionPenalty: a.Model.RepetitionPenalty,
+			}
 
-		// Reject empty responses before mutating the conversation; appending
-		// an empty assistant message would poison subsequent turns in the same
-		// session (Silent Failure Is Forbidden).
-		if resp.Content == "" && len(resp.ToolCalls) == 0 {
-			return nil, fmt.Errorf("agent %s: empty response", a.ID)
+			if streamConsumer != nil {
+				resp, err = a.runStreamingTurn(ctx, req, streamConsumer)
+			} else {
+				resp, err = a.Model.Provider.Complete(ctx, req)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("agent %s: llm: %w", a.ID, err)
+			}
+
+			if err := a.Callbacks.AfterLLMCall(ctx, resp); err != nil {
+				return nil, err
+			}
+
+			// Reject empty responses before mutating the conversation; appending
+			// an empty assistant message would poison subsequent turns in the same
+			// session (Silent Failure Is Forbidden). Empty turns are retried with
+			// an additional system nudge before failing the run.
+			if resp.Content != "" || len(resp.ToolCalls) > 0 {
+				break
+			}
+			if attempt == emptyResponseMaxRetries {
+				return nil, fmt.Errorf("agent %s: empty response", a.ID)
+			}
 		}
 
 		conv.Append(Message{

@@ -1,4 +1,4 @@
-package tools
+package telegramtool
 
 import (
 	"bytes"
@@ -170,7 +170,6 @@ func (t *telegramSendTool) Execute(ctx context.Context, params json.RawMessage) 
 		return "", fmt.Errorf("telegram_send: chat_id is required")
 	}
 
-	// Decide between plain message, photo, or document.
 	if p.PhotoURL == "" && p.PhotoPath == "" && p.DocumentURL == "" && p.DocumentPath == "" {
 		text, parseMode, _ := telegram.PrepareContent(p.Text, "")
 		if err := t.postJSON(ctx, "/sendMessage", telegramSendReq{
@@ -321,3 +320,4 @@ func (t *telegramSendTool) postMultipart(ctx context.Context, endpoint string, f
 	defer resp.Body.Close()
 	return t.checkRespError(resp)
 }
+

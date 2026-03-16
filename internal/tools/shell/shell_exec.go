@@ -1,4 +1,4 @@
-package tools
+package shell
 
 import (
 	"bytes"
@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-const defaultShellTimeout = 30 * time.Second
-
 // ShellExecTool implements core.Tool for shell command execution.
 //
 // Shell execution is disabled by default (PRD §16). Call NewShellExec(true) to enable it.
@@ -20,6 +18,8 @@ type ShellExecTool struct {
 	enabled    bool
 	maxTimeout time.Duration
 }
+
+const defaultShellTimeout = 30 * time.Second
 
 // NewShellExec returns a shell_exec tool. Pass enabled=true only in deployments where
 // shell execution has been explicitly authorised.
@@ -35,6 +35,7 @@ func (t *ShellExecTool) WithMaxTimeout(d time.Duration) *ShellExecTool {
 
 func (t *ShellExecTool) Name() string        { return "shell_exec" }
 func (t *ShellExecTool) Description() string { return "Execute a shell command and return stdout+stderr." }
+
 func (t *ShellExecTool) Schema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
@@ -92,3 +93,4 @@ func (t *ShellExecTool) Execute(ctx context.Context, params json.RawMessage) (st
 	}
 	return out.String(), nil
 }
+

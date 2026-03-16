@@ -22,7 +22,7 @@ type Supervisor struct {
 // New wires a Supervisor around agent. The spawn_agent tool is appended to
 // agent.Tools; agent must not already have a spawn_agent tool registered.
 func New(agent *core.Agent, pool *Pool, router Router) *Supervisor {
-	agent.Tools = append(agent.Tools, NewSpawnAgentTool(pool, router))
+	// agent.Tools = append(agent.Tools, NewSpawnAgentTool(pool, router))
 	return &Supervisor{Agent: agent, Pool: pool, Router: router}
 }
 

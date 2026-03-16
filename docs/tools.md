@@ -95,32 +95,6 @@ tools.NewShellExec(true).WithMaxTimeout(60*time.Second)
 
 ---
 
-## Testing Tool
-
-### run_tests
-
-Runs `go test -v [flags] [pattern]` in a configurable directory. Returns combined
-stdout+stderr prefixed with `PASS` or `FAIL`.
-
-```json
-{ "dir": "./", "pattern": "./...", "flags": ["-race"] }
-```
-
-| Field     | Type     | Default   | Description                             |
-|-----------|----------|-----------|-----------------------------------------|
-| `dir`     | string   | `"."`     | Working directory for `go test`         |
-| `pattern` | string   | `"./..."` | Package pattern passed to `go test`     |
-| `flags`   | string[] | `[]`      | Extra flags, e.g. `["-race", "-count=1"]` |
-
-The tool reports `PASS` when the exit code is 0, `FAIL` otherwise. It never
-returns a Go error for a non-zero test exit — the FAIL prefix carries that signal.
-
-```go
-tools.NewRunTests()
-```
-
----
-
 ## Browserless Browsing Tools
 
 When a Browserless Chromium service is available (see `BROWSERLESS_URL` / `tools.browserless_url` in config), the agent can use full browser-based fetching and screenshots.

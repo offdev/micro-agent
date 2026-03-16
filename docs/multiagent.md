@@ -117,7 +117,7 @@ Each returns a `*core.Agent` with a domain-specific system prompt and a minimal 
 
 | Agent     | Tools                                                                           |
 |-----------|---------------------------------------------------------------------------------|
-| `code`    | read_file, write_file, edit_file, list_dir, run_tests                          |
+| `code`    | read_file, write_file, edit_file, list_dir                                     |
 | `shell`   | shell_exec (enabled), read_file, list_dir                                      |
 | `research`| browser_search, web_fetch, browser_content, browser_screenshot                 |
 | `write`   | read_file, write_file, edit_file                                               |
@@ -231,11 +231,3 @@ Wire with `tools.NewMemorySave(store)` etc., where `store` is a `core.MemoryStor
 `browser_search` scrapes DuckDuckGo's normal HTML search results (not an API)
 and returns the top N results as `[index] title\nurl\nsnippet` lines.
 `web_fetch` strips HTML tags and truncates output at 10 000 characters.
-
-### run_tests (`internal/tools/run_tests.go`)
-
-Runs `go test -v [flags] [pattern]` in a configurable directory. Returns combined stdout+stderr with a PASS/FAIL summary prefix.
-
-```json
-{ "dir": "./", "pattern": "./...", "flags": ["-race"] }
-```
