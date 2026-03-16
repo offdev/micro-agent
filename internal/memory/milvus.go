@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/milvus-io/milvus-sdk-go/v2/client"
@@ -199,8 +200,15 @@ func (s *MilvusStore) Save(ctx context.Context, key string, value core.Memory) e
 	}
 
 	if _, err := s.client.Upsert(ctx, s.collection, "", cols...); err != nil {
+		if isDimMismatchError(err) {
+			return fmt.Errorf("memory: embedding dimension mismatch between collection %q and embedder: %w", s.collection, err)
+		}
+
 		// Fallback to Insert on older deployments without Upsert.
 		if _, insertErr := s.client.Insert(ctx, s.collection, "", cols...); insertErr != nil {
+			if isDimMismatchError(insertErr) {
+				return fmt.Errorf("memory: embedding dimension mismatch between collection %q and embedder: %v / %w", s.collection, err, insertErr)
+			}
 			return fmt.Errorf("memory: upsert/insert: %v / %w", err, insertErr)
 		}
 	}
@@ -306,6 +314,9 @@ func (s *MilvusStore) Search(ctx context.Context, query string, topK int, opts *
 		searchParams,
 	)
 	if err != nil {
+		if isDimMismatchError(err) {
+			return nil, fmt.Errorf("memory: search: embedding dimension mismatch between collection %q and embedder: %w", s.collection, err)
+		}
 		return nil, fmt.Errorf("memory: search: %w", err)
 	}
 	if len(results) == 0 || results[0].ResultCount == 0 {
@@ -414,4 +425,16 @@ func escapeString(s string) string {
 		buf = append(buf, s[i])
 	}
 	return string(buf)
+}
+
+func isDimMismatchError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	if msg == "" {
+		return false
+	}
+	return strings.Contains(msg, "vector dimension mismatch") ||
+		strings.Contains(msg, "params column embedding vector dim")
 }
