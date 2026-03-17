@@ -70,7 +70,7 @@ func buildSupervisor(
 			tools.NewTelegramSend(cfg.TelegramToken, cfg.TelegramChatID),
 		)
 	}
-	supervisorTools = excludeRestrictedTools(supervisorTools, noFsIO, noWeb)
+	supervisorTools = excludeRestrictedTools(supervisorTools, noFsIO, noWeb, noSpawn)
 
 	var callbacks core.CallbackChain
 	if verbosity > 0 {
@@ -91,7 +91,7 @@ func buildSupervisor(
 		log.Warn("multiagent: failed to load sub-agents from config", "err", err)
 	}
 	for id, agent := range agents {
-		agent.Tools = excludeRestrictedTools(agent.Tools, noFsIO, noWeb)
+		agent.Tools = excludeRestrictedTools(agent.Tools, noFsIO, noWeb, noSpawn)
 		pool.Register(id, agent)
 	}
 
@@ -108,7 +108,7 @@ func buildSupervisor(
 			instructions = s
 		}
 		if a := loadAgentsMD(cfg); a != "" {
-			instructions += "\n" + a
+			instructions += "\n\n" + a
 		}
 	}
 
@@ -125,8 +125,8 @@ func buildSupervisor(
 }
 
 // excludeRestrictedTools returns a copy of tools with fs/browser tools excluded when noFsIO/noWeb are set.
-func excludeRestrictedTools(list []core.Tool, noFsIO, noWeb bool) []core.Tool {
-	if !noFsIO && !noWeb {
+func excludeRestrictedTools(list []core.Tool, noFsIO, noWeb, noSpawn bool) []core.Tool {
+	if !noFsIO && !noWeb && !noSpawn {
 		return list
 	}
 	out := make([]core.Tool, 0, len(list))
@@ -136,6 +136,9 @@ func excludeRestrictedTools(list []core.Tool, noFsIO, noWeb bool) []core.Tool {
 			continue
 		}
 		if noWeb && (n == "browser_search" || n == "browser_content" || n == "web_fetch") {
+			continue
+		}
+		if noSpawn && (n == "spawn_agent") {
 			continue
 		}
 		out = append(out, t)
