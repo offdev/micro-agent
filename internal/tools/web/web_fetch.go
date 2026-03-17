@@ -50,7 +50,7 @@ func (webFetchTool) Schema() json.RawMessage {
 			},
 			"markdown": {
 				"type": "boolean",
-				"description": "When true (default), extract the main content and return it as Markdown. When false, return plain text content."
+				"description": "When true (default), extract the main content and return it as Markdown. When false, return plain html content."
 			}
 		},
 		"required": ["url"]
@@ -196,4 +196,3 @@ func extractText(data []byte) string {
 	}
 	return strings.Join(out, "\n")
 }
-

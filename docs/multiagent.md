@@ -103,51 +103,57 @@ Sub-agent results are delivered via a Go channel:
 
 ---
 
-### Sub-Agent Constructors
+### Sub-Agents from Configuration
 
-```go
-func NewCodeAgent(model core.ModelConfig) *core.Agent
-func NewShellAgent(model core.ModelConfig) *core.Agent
-func NewResearchAgent(model core.ModelConfig, searchBackend tools.SearchBackend, browserlessURL string) *core.Agent
-func NewWriteAgent(model core.ModelConfig) *core.Agent
-func NewDataAgent(model core.ModelConfig) *core.Agent
+Sub-agents are configured via JSON+Markdown pairs in `~/.micro-agent/agents`:
+
+- `~/.micro-agent/agents/<id>.json` — model parameters and tool selection
+- `~/.micro-agent/agents/<id>.md` — system prompt for the sub-agent
+
+On startup, the supervisor:
+
+1. Scans `~/.micro-agent/agents` for `*.json` files.
+2. For each `<id>.json`, loads `<id>.md` as the prompt.
+3. Builds a `*core.Agent` using the supervisor's base `ModelConfig`, overridden by any fields in JSON.
+4. Attaches the tools listed in the JSON `tools` array.
+
+Minimal JSON schema:
+
+```json
+{
+  "id": "c-3po",
+  "model": "qwen/qwen-2.5-32b-instruct",
+  "temperature": 0.7,
+  "top_p": 0.8,
+  "top_k": 20,
+  "min_p": 0.0,
+  "presence_penalty": 1.5,
+  "repetition_penalty": 1.0,
+  "thinking_enabled": false,
+  "tools": [
+    "read_file",
+    "write_file",
+    "append_file",
+    "edit_file",
+    "list_dir",
+    "browser_search",
+    "browser_content",
+    "web_fetch"
+  ]
+}
 ```
-
-Each returns a `*core.Agent` with a domain-specific system prompt and a minimal tool set:
-
-| Agent     | Tools                                                                           |
-|-----------|---------------------------------------------------------------------------------|
-| `code`    | read_file, write_file, edit_file, list_dir                                     |
-| `shell`   | shell_exec (enabled), read_file, list_dir                                      |
-| `research`| browser_search, web_fetch, browser_content, browser_screenshot                 |
-| `write`   | read_file, write_file, edit_file                                               |
-| `data`    | read_file, write_file, shell_exec (enabled)                                    |
 
 ---
 
 ## Wiring Example
 
+At startup, `internal/app` builds a `multiagent.Pool` by calling:
+
 ```go
-pool := multiagent.NewPool()
-pool.Register("code", multiagent.NewCodeAgent(model))
-pool.Register("shell", multiagent.NewShellAgent(model))
-pool.Register("research", multiagent.NewResearchAgent(model, tools.NewBraveBackend(apiKey)))
-
-router := multiagent.NewKeywordRouter(map[string][]string{
-    "code":     {"code", "implement", "bug", "test"},
-    "shell":    {"run", "execute", "install"},
-    "research": {"find", "search", "look up"},
-})
-
-supervisorAgent := &core.Agent{
-    ID:           "supervisor",
-    Instructions: "You are a general-purpose assistant...",
-    Model:        model,
-    Tools:        []core.Tool{/* other supervisor tools */},
-}
-supervisor := multiagent.New(supervisorAgent, pool, router)
-conv, err := supervisor.Run(ctx, core.NewConversation("session-1"), nil)
+agents, err := multiagent.LoadAgentsFromDir("~/.micro-agent/agents", baseModel, mem, shellExecEnabled, browserlessURL, telegramToken, telegramChatID)
 ```
+
+Each discovered config becomes a named sub-agent; routing then works as described above.
 
 ---
 

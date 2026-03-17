@@ -29,7 +29,8 @@ func buildSupervisor(
 	mem core.MemoryStore,
 	log *slog.Logger,
 	verbosity int,
-	noFsIO, noWeb bool,
+	noFsIO, noWeb, noSpawn bool,
+	agentID string,
 ) *multiagent.Supervisor {
 	model := core.ModelConfig{
 		Provider:          provider,
@@ -76,12 +77,39 @@ func buildSupervisor(
 		callbacks = core.CallbackChain{core.NewLogCallback(log, verbosity)}
 	}
 
-	instructions := fallbackInstructions
-	if s := loadSystemInstructions(cfg); s != "" {
-		instructions = s
+	pool := multiagent.NewPool()
+	agents, err := multiagent.LoadAgentsFromDir(
+		"~/.micro-agent/agents",
+		model,
+		mem,
+		cfg.ShellExec,
+		cfg.BrowserlessURL,
+		cfg.TelegramToken,
+		cfg.TelegramChatID,
+	)
+	if err != nil {
+		log.Warn("multiagent: failed to load sub-agents from config", "err", err)
 	}
-	if a := loadAgentsMD(cfg); a != "" {
-		instructions += "\n" + a
+	for id, agent := range agents {
+		agent.Tools = excludeRestrictedTools(agent.Tools, noFsIO, noWeb)
+		pool.Register(id, agent)
+	}
+
+	instructions := fallbackInstructions
+	if agentID != "" {
+		if a, ok := agents[agentID]; ok {
+			instructions = a.Instructions
+			model = a.Model
+		} else {
+			log.Warn("multiagent: requested agent not found; using default supervisor config", "agent", agentID)
+		}
+	} else {
+		if s := loadSystemInstructions(cfg); s != "" {
+			instructions = s
+		}
+		if a := loadAgentsMD(cfg); a != "" {
+			instructions += "\n" + a
+		}
 	}
 
 	supervisorAgent := &core.Agent{
@@ -93,10 +121,7 @@ func buildSupervisor(
 		Callbacks:    callbacks,
 	}
 
-	pool := multiagent.NewPool()
-	pool.Register("security-analysis", multiagent.NewSecurityAgent(model))
-
-	return multiagent.New(supervisorAgent, pool, multiagent.NewLLMRouter(provider, cfg.Model))
+	return multiagent.New(supervisorAgent, pool, multiagent.NewLLMRouter(provider, cfg.Model), noSpawn)
 }
 
 // excludeRestrictedTools returns a copy of tools with fs/browser tools excluded when noFsIO/noWeb are set.

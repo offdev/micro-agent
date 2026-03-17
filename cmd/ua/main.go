@@ -37,12 +37,14 @@
 //
 //	--no-fs-io   disable destructive filesystem tools (write_file, edit_file, shell_exec)
 //	--no-web     disable browser tools (browser_search, browser_content, browser_screenshot)
+//	--no-spawn   disable spawn_agent tool (no sub-agents)
 package main
 
 import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"offdev/micro-agent-go/internal/app"
 	"offdev/micro-agent-go/internal/config"
@@ -59,13 +61,14 @@ func main() {
 func run() error {
 	verbosity := logger.ParseVerbosity()
 	interactive, daemon := parseMode()
-	noFsIO, noWeb := parseToolFlags()
+	noFsIO, noWeb, noSpawn := parseToolFlags()
+	agentID := parseAgentFlag()
 	cfg := config.Load()
 
 	_, closeLog := logger.Setup(verbosity, cfg.LogFile, daemon)
 	defer closeLog()
 
-	return app.Run(context.Background(), cfg, interactive, daemon, verbosity, noFsIO, noWeb)
+	return app.Run(context.Background(), cfg, interactive, daemon, verbosity, noFsIO, noWeb, noSpawn, agentID)
 }
 
 // parseMode returns runtime mode flags from os.Args.
@@ -83,14 +86,37 @@ func parseMode() (interactive, daemon bool) {
 }
 
 // parseToolFlags returns tool restriction flags from os.Args.
-func parseToolFlags() (noFsIO, noWeb bool) {
+func parseToolFlags() (noFsIO, noWeb, noSpawn bool) {
 	for _, arg := range os.Args[1:] {
 		switch arg {
-		case "--no-fs-io":
+		case "--no-fs":
 			noFsIO = true
 		case "--no-web":
 			noWeb = true
+		case "--no-spawn":
+			noSpawn = true
+		case "--safe":
+			noFsIO = true
+			noWeb = true
+			noSpawn = true
 		}
 	}
 	return
+}
+
+// parseAgentFlag returns the value of the optional --agent flag, when present.
+// Supported forms:
+//
+//	--agent=name
+//	-agent=name
+func parseAgentFlag() string {
+	for _, arg := range os.Args[1:] {
+		if strings.HasPrefix(arg, "--agent=") {
+			return strings.TrimPrefix(arg, "--agent=")
+		}
+		if strings.HasPrefix(arg, "-agent=") {
+			return strings.TrimPrefix(arg, "-agent=")
+		}
+	}
+	return ""
 }
