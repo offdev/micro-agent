@@ -30,8 +30,8 @@ const (
 var keepTags = map[string]struct{}{
 	"html": {}, "body": {}, "table": {}, "tr": {}, "td": {}, "th": {}, "tbody": {}, "thead": {}, "tfoot": {},
 	"ul": {}, "ol": {}, "li": {}, "dl": {}, "dt": {}, "dd": {}, "menu": {}, "dir": {}, "title": {},
-	"section": {}, "main": {}, "blockquote": {}, "pre": {}, "code": {}, "video": {},
-	"audio": {}, "img": {}, "picture": {}, "source": {},
+	"section": {}, "main": {}, "blockquote": {}, "pre": {}, "code": {}, "video": {}, "audio": {}, "img": {},
+	"picture": {}, "source": {},
 }
 
 // FlattenDOM walks the html.Node tree and flattens elements in preparation for markdown conversion.

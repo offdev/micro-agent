@@ -9,10 +9,8 @@ COPY . .
 RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /ua ./cmd/ua
 
 FROM alpine:3.21
-RUN apk --no-cache add ca-certificates sudo \
-	&& adduser -D -h /home/app app \
-	&& echo 'app ALL=(ALL) NOPASSWD: /sbin/apk' > /etc/sudoers.d/app \
-	&& chmod 0440 /etc/sudoers.d/app
+RUN apk --no-cache add ca-certificates sudo git curl go nodejs npm \
+	&& adduser -D -h /home/app app 
 WORKDIR /home/app
 COPY --from=builder /ua /home/app/ua
 RUN chown -R app:app /home/app

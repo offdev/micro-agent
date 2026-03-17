@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,7 +10,10 @@ import (
 	"net/http"
 	"strings"
 
+	"golang.org/x/net/html"
+
 	"offdev/micro-agent-go/internal/core"
+	"offdev/micro-agent-go/internal/tools/web/txtract"
 )
 
 type browserContentTool struct {
@@ -35,6 +39,10 @@ func (browserContentTool) Schema() json.RawMessage {
 			"url": {
 				"type": "string",
 				"description": "URL to open in the browser."
+			},
+			"markdown": {
+				"type": "boolean",
+				"description": "When true (default), extract the main content and return it as Markdown. When false, return plain text content."
 			}
 		},
 		"required": ["url"]
@@ -46,7 +54,8 @@ func (t *browserContentTool) Execute(ctx context.Context, params json.RawMessage
 		return "", fmt.Errorf("browser_content: BROWSERLESS_URL is not configured")
 	}
 	var p struct {
-		URL string `json:"url"`
+		URL      string `json:"url"`
+		Markdown *bool  `json:"markdown,omitempty"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return "", fmt.Errorf("browser_content: parse params: %w", err)
@@ -85,7 +94,17 @@ func (t *browserContentTool) Execute(ctx context.Context, params json.RawMessage
 		return "", fmt.Errorf("browser_content: read body: %w", err)
 	}
 
-	text := extractText(raw)
+	var text string
+	if markdownEnabled(p.Markdown) {
+		if root, err := html.Parse(bytes.NewReader(raw)); err == nil {
+			if md, err := txtract.NodeToMarkdown(root); err == nil && md != "" {
+				text = md
+			}
+		}
+	}
+	if text == "" {
+		text = extractText(raw)
+	}
 	runes := []rune(text)
 	if len(runes) > browserlessTextCutoff {
 		text = string(runes[:browserlessTextCutoff]) + "\n[truncated]"

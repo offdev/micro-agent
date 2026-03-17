@@ -26,16 +26,18 @@ func NewCodeAgent(model core.ModelConfig) *core.Agent {
 
 // NewShellAgent returns a sub-agent specialised for shell command execution and system tasks.
 // Shell execution is always enabled; the caller is responsible for sandboxing.
-func NewShellAgent(model core.ModelConfig) *core.Agent {
+func NewSecurityAgent(model core.ModelConfig) *core.Agent {
 	return &core.Agent{
-		ID: "shell",
-		Instructions: "You are a shell expert. Execute commands to accomplish system-level tasks. " +
-			"Prefer targeted commands over broad ones. Always check command output before proceeding. " +
-			"Never run destructive commands (rm -rf, drop table, etc.) without explicit confirmation in the task description.",
+		ID: "security-analyst",
+		Instructions: "You are a security expert. You analyze code and document confirmed vulnerabilities. " +
+			"Yo do exactly as instructed, nothing more, nothing less.",
 		Model: model,
 		Tools: []core.Tool{
 			tools.NewShellExec(true),
 			tools.NewReadFile(),
+			tools.NewWriteFile(),
+			tools.NewAppendFile(),
+			tools.NewEditFile(),
 			tools.NewListDir(),
 		},
 	}

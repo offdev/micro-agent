@@ -61,7 +61,7 @@ func buildSupervisor(
 	supervisorTools = append(supervisorTools,
 		tools.NewBrowserSearch(cfg.BrowserlessURL),
 		tools.NewBrowserContent(cfg.BrowserlessURL),
-		tools.NewBrowserScreenshot(cfg.BrowserlessURL),
+		//tools.NewBrowserScreenshot(cfg.BrowserlessURL),
 		tools.NewWebFetch(),
 	)
 	if cfg.TelegramToken != "" {
@@ -94,9 +94,9 @@ func buildSupervisor(
 	}
 
 	pool := multiagent.NewPool()
+	pool.Register("security-analysis", multiagent.NewSecurityAgent(model))
 
-	routerRules := map[string][]string{}
-	return multiagent.New(supervisorAgent, pool, multiagent.NewKeywordRouter(routerRules))
+	return multiagent.New(supervisorAgent, pool, multiagent.NewLLMRouter(provider, cfg.Model))
 }
 
 // excludeRestrictedTools returns a copy of tools with fs/browser tools excluded when noFsIO/noWeb are set.
@@ -110,7 +110,7 @@ func excludeRestrictedTools(list []core.Tool, noFsIO, noWeb bool) []core.Tool {
 		if noFsIO && (n == "write_file" || n == "append_file" || n == "edit_file" || n == "shell_exec") {
 			continue
 		}
-		if noWeb && (n == "browser_search" || n == "browser_content" || n == "browser_screenshot") {
+		if noWeb && (n == "browser_search" || n == "browser_content" || n == "web_fetch") {
 			continue
 		}
 		out = append(out, t)

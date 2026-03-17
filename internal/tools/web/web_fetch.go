@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,7 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"offdev/micro-agent-go/internal/core"
+	"offdev/micro-agent-go/internal/tools/web/txtract"
 )
 
 const (
@@ -40,7 +44,14 @@ func (webFetchTool) Schema() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
 		"properties": {
-			"url": {"type": "string", "description": "URL to fetch."}
+			"url": {
+				"type": "string",
+				"description": "URL to fetch."
+			},
+			"markdown": {
+				"type": "boolean",
+				"description": "When true (default), extract the main content and return it as Markdown. When false, return plain text content."
+			}
 		},
 		"required": ["url"]
 	}`)
@@ -48,7 +59,8 @@ func (webFetchTool) Schema() json.RawMessage {
 
 func (t *webFetchTool) Execute(ctx context.Context, params json.RawMessage) (string, error) {
 	var p struct {
-		URL string `json:"url"`
+		URL      string `json:"url"`
+		Markdown *bool  `json:"markdown,omitempty"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return "", fmt.Errorf("web_fetch: parse params: %w", err)
@@ -79,7 +91,16 @@ func (t *webFetchTool) Execute(ctx context.Context, params json.RawMessage) (str
 	ct := resp.Header.Get("Content-Type")
 	var text string
 	if strings.Contains(ct, "text/html") || strings.Contains(ct, "application/xhtml") {
-		text = extractText(body)
+		if markdownEnabled(p.Markdown) {
+			if root, err := html.Parse(bytes.NewReader(body)); err == nil {
+				if md, err := txtract.NodeToMarkdown(root); err == nil && md != "" {
+					text = md
+				}
+			}
+		}
+		if text == "" {
+			text = extractText(body)
+		}
 	} else {
 		text = string(body)
 	}
@@ -100,6 +121,13 @@ func (t *webFetchTool) Execute(ctx context.Context, params json.RawMessage) (str
 	}
 
 	return fmt.Sprintf("HTTP %d\n\n%s", status, text), nil
+}
+
+func markdownEnabled(flag *bool) bool {
+	if flag == nil {
+		return true
+	}
+	return *flag
 }
 
 // extractText strips HTML tags and normalises whitespace.

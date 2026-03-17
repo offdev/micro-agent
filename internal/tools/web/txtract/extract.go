@@ -104,9 +104,15 @@ func ExtractMainContent(root *html.Node) *html.Node {
 }
 
 func findBody(doc *html.Node) *html.Node {
+	candidates := []string{"body", "main"}
 	for c := doc.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type == html.ElementNode && strings.EqualFold(c.Data, "body") {
-			return c
+		if c.Type != html.ElementNode {
+			continue
+		}
+		for _, tag := range candidates {
+			if strings.EqualFold(c.Data, tag) {
+				return c
+			}
 		}
 	}
 	return doc

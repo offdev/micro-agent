@@ -14,10 +14,13 @@ import (
 // TODO: this should be moved to independent domain specific pruning rules.
 var pruneNodeswithAttrs = map[string][]string{
 	//"href":  {"^#.*"},
-	"class":       {"nomobile", "vector-sticky-pinned-container", "vector-header-container", "mw-footer-container"},
-	"id":          {"catlinks", "react-duckbar", "header"},
+	"class": {
+		"nomobile", "vector-sticky-pinned-container", "vector-header-container",
+		"mw-footer-container", "nav-menu", "js-react-sidebar", "blankslate-"},
+	"id":          {"catlinks", "react-duckbar", "header", "^ra-.*$", "feedback"},
 	"role":        {"navigation"},
 	"aria-hidden": {"true"},
+	"data-layout": {"ad", "header", "footer"},
 }
 
 // Allowed attribute keys (case-insensitive). All other attributes are removed during clean.
