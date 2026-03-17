@@ -79,7 +79,7 @@ func ExtractMainContent(root *html.Node) *html.Node {
 	if clone == nil {
 		return nil
 	}
-	prep(clone)
+
 	scores := scoreCandidates(clone)
 	top := chooseTopCandidate(clone, scores)
 	if top == nil {
@@ -254,23 +254,6 @@ func classWeight(class, id string) float64 {
 		}
 	}
 	return 0
-}
-
-func prep(n *html.Node) {
-	var remove []*html.Node
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type == html.ElementNode {
-			switch strings.ToLower(c.Data) {
-			case "script", "style":
-				remove = append(remove, c)
-			default:
-				prep(c)
-			}
-		}
-	}
-	for _, r := range remove {
-		n.RemoveChild(r)
-	}
 }
 
 func scoreCandidates(root *html.Node) map[*html.Node]float64 {

@@ -1,4 +1,4 @@
-// CleanDOMWikipedia prunes HTML nodes whose attributes match Wikipedia-style patterns.
+// CleanDOM prunes HTML nodes whose attributes match defined patterns.
 
 package txtract
 
@@ -10,6 +10,7 @@ import (
 )
 
 // Prune nodes with attributes that match the regex patterns.
+// TODO: this should be moved to independent domain specific pruning rules.
 var pruneNodeswithAttrs = map[string][]string{
 	//"href":  {"^#.*"},
 	"class":       {"nomobile", "vector-sticky-pinned-container", "vector-header-container", "mw-footer-container"},
@@ -18,10 +19,15 @@ var pruneNodeswithAttrs = map[string][]string{
 	"aria-hidden": {"true"},
 }
 
+// Allowed attribute keys (case-insensitive). All other attributes are removed during clean.
+var allowedAttrs = map[string]struct{}{
+	"id": {}, "class": {}, "src": {}, "href": {},
+}
+
 // pruneTags lists element tag names to remove. Keys must be lowercase.
 var pruneTags = map[string]struct{}{
-	"script": {}, "style": {}, "noscript": {}, "iframe": {},
-	"svg": {}, "path": {}, "nav": {}, "footer": {}, "header": {},
+	"script": {}, "style": {}, "noscript": {}, "iframe": {}, "meta": {}, "link": {},
+	"svg": {}, "path": {}, "nav": {}, "footer": {}, "header": {}, "template": {},
 }
 
 var compiledPrunePatterns map[string][]*regexp.Regexp
@@ -37,18 +43,17 @@ func init() {
 	}
 }
 
-// CleanDOMWikipedia walks the html.Node tree and removes any element node whose
-// attribute value matches a prune pattern (e.g. href with nofollow/noopener/^#.*,
-// target _self/_parent/_top). The input tree is not mutated; returns the root of
-// a new tree, or nil if the root is pruned.
-func CleanDOMWikipedia(root *html.Node) *html.Node {
+// CleanDOM walks the html.Node tree and removes any element node whose
+// attribute value matches a prune pattern. The input tree is not mutated;
+// returns the root of a new tree, or nil if the root is pruned.
+func CleanDOM(root *html.Node) *html.Node {
 	if root == nil {
 		return nil
 	}
-	return cleanWalk(root)
+	return cleanWalk(root, "")
 }
 
-func cleanWalk(n *html.Node) *html.Node {
+func cleanWalk(n *html.Node, nodePath string) *html.Node {
 	if n.Type == html.ElementNode && shouldPrune(n) {
 		return nil
 	}
@@ -56,10 +61,10 @@ func cleanWalk(n *html.Node) *html.Node {
 		Type:     n.Type,
 		Data:     n.Data,
 		DataAtom: n.DataAtom,
-		Attr:     append([]html.Attribute(nil), n.Attr...),
+		Attr:     filterAttrs(n.Attr),
 	}
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
-		if kept := cleanWalk(child); kept != nil {
+		if kept := cleanWalk(child, nodePath); kept != nil {
 			c.AppendChild(kept)
 		}
 	}
@@ -94,4 +99,15 @@ func getAttrClean(n *html.Node, key string) string {
 		}
 	}
 	return ""
+}
+
+func filterAttrs(attr []html.Attribute) []html.Attribute {
+	var out []html.Attribute
+	for _, a := range attr {
+		key := strings.ToLower(a.Key)
+		if _, ok := allowedAttrs[key]; ok {
+			out = append(out, html.Attribute{Key: a.Key, Val: a.Val})
+		}
+	}
+	return out
 }
