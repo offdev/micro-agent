@@ -1,4 +1,5 @@
-// CleanDOM prunes HTML nodes whose attributes match defined patterns.
+// PruneDOM
+//  prunes HTML nodes whose attributes match defined patterns.
 
 package txtract
 
@@ -43,10 +44,13 @@ func init() {
 	}
 }
 
-// CleanDOM walks the html.Node tree and removes any element node whose
+// PruneDOM
+//
+//	walks the html.Node tree and removes any element node whose
+//
 // attribute value matches a prune pattern. The input tree is not mutated;
 // returns the root of a new tree, or nil if the root is pruned.
-func CleanDOM(root *html.Node) *html.Node {
+func PruneDOM(root *html.Node) *html.Node {
 	if root == nil {
 		return nil
 	}
@@ -57,12 +61,7 @@ func cleanWalk(n *html.Node, nodePath string) *html.Node {
 	if n.Type == html.ElementNode && shouldPrune(n) {
 		return nil
 	}
-	c := &html.Node{
-		Type:     n.Type,
-		Data:     n.Data,
-		DataAtom: n.DataAtom,
-		Attr:     filterAttrs(n.Attr),
-	}
+	c := newNode(n.Type, n.Data, n.DataAtom, filterAttrs(n.Attr))
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		if kept := cleanWalk(child, nodePath); kept != nil {
 			c.AppendChild(kept)
@@ -78,7 +77,7 @@ func shouldPrune(n *html.Node) bool {
 		}
 	}
 	for attr, patterns := range compiledPrunePatterns {
-		val := getAttrClean(n, attr)
+		val := getAttr(n, attr)
 		if val == "" {
 			continue
 		}
@@ -89,16 +88,6 @@ func shouldPrune(n *html.Node) bool {
 		}
 	}
 	return false
-}
-
-func getAttrClean(n *html.Node, key string) string {
-	key = strings.ToLower(key)
-	for _, a := range n.Attr {
-		if strings.ToLower(a.Key) == key {
-			return a.Val
-		}
-	}
-	return ""
 }
 
 func filterAttrs(attr []html.Attribute) []html.Attribute {

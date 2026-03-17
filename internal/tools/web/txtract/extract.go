@@ -109,33 +109,18 @@ func findBody(doc *html.Node) *html.Node {
 			return c
 		}
 	}
-	return nil
+	return doc
 }
 
 func cloneNode(n *html.Node) *html.Node {
 	if n == nil {
 		return nil
 	}
-	c := &html.Node{
-		Type:     n.Type,
-		Data:     n.Data,
-		DataAtom: n.DataAtom,
-		Attr:     append([]html.Attribute(nil), n.Attr...),
-	}
+	c := newNode(n.Type, n.Data, n.DataAtom, append([]html.Attribute(nil), n.Attr...))
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		c.AppendChild(cloneNode(child))
 	}
 	return c
-}
-
-func getAttr(n *html.Node, key string) string {
-	key = strings.ToLower(key)
-	for _, a := range n.Attr {
-		if strings.ToLower(a.Key) == key {
-			return a.Val
-		}
-	}
-	return ""
 }
 
 func firstElementChild(n *html.Node) *html.Node {
