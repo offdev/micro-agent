@@ -100,6 +100,7 @@ func buildSupervisor(
 		if a, ok := agents[agentID]; ok {
 			instructions = a.Instructions
 			model = a.Model
+			supervisorTools = a.Tools
 		} else {
 			log.Warn("multiagent: requested agent not found; using default supervisor config", "agent", agentID)
 		}
