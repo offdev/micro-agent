@@ -28,7 +28,7 @@ type inboundEnvelope struct {
 }
 
 // runMultiChannel fans messages from all channels into a fixed-size goroutine pool.
-// Each channel runs its own receive goroutine. The CLI channel handles /fork inline.
+// Each channel runs its own receive goroutine. The CLI channel handles conversation forking inline.
 // Context cancellation propagates into all goroutines for clean shutdown.
 // Returns nil when context is cancelled and all receiver goroutines have exited.
 func runMultiChannel(

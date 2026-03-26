@@ -166,7 +166,7 @@ Each discovered config becomes a named sub-agent; routing then works as describe
 
 ## Session History Tree
 
-`internal/memory.ConversationTree` tracks conversation branches. When a user sends `/fork`, the CLI loop:
+`internal/memory.ConversationTree` tracks conversation branches. When the user forks the conversation from the CLI, the loop:
 1. Clones the current conversation into a new session ID
 2. Registers both as nodes in the tree (parent → child)
 3. Switches to the new branch
