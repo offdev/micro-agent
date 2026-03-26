@@ -1,15 +1,15 @@
 # tools — Built-in Tool Implementations
 
-**Package path:** `offdev/micro-agent-go/internal/tools`  
-**Last updated:** 2026-03-10  
-**Milestone:** 1 (Foundation), 2 (Multi-Agent)
+**Package path:** `offdev/micro-agent-go/internal/tools` (re-exports implementations from `filesystem`, `shell`, `web`, `memorytool`, `telegramtool`)  
+**Last updated:** 2026-03-26
 
 ---
 
 ## Overview
 
-The `tools` package provides the built-in `core.Tool` implementations for filesystem access and
-shell execution. All tools satisfy the `core.Tool` interface and are safe for concurrent use.
+The `tools` package provides the built-in `core.Tool` implementations for filesystem access,
+shell execution, web access, long-term memory, and Telegram. All tools satisfy the `core.Tool`
+interface and are safe for concurrent use.
 
 ---
 
@@ -78,8 +78,7 @@ Executes a shell command via `sh -c` and returns combined stdout + stderr.
 { "command": "ls -la", "timeout": 10 }
 ```
 
-**Disabled by default** (PRD §16). Construct with `NewShellExec(true)` to enable. When
-disabled, returns an error without executing anything.
+**Disabled by default** (`SHELL_EXEC` / `default.shell_exec` in config). Construct with `NewShellExec(true)` to enable. When disabled, returns an error without executing anything.
 
 **Timeout:** Defaults to 30 seconds. The `timeout` parameter caps to the minimum of the
 requested value and the tool's `maxTimeout`. Use `WithMaxTimeout` to change the maximum.
@@ -97,7 +96,17 @@ tools.NewShellExec(true).WithMaxTimeout(60*time.Second)
 
 ## Browserless Browsing Tools
 
-When a Browserless Chromium service is available (see `BROWSERLESS_URL` / `tools.browserless_url` in config), the agent can use full browser-based fetching and screenshots.
+When a Browserless Chromium service is available (see `BROWSERLESS_URL` / `tools.browserless_url` in config), the agent can use browser-based fetching. **`browser_search` requires Browserless** (it is not a separate search API).
+
+### browser_search
+
+Runs a web search through Browserless (configured base URL).
+
+```json
+{ "query": "micro-agent golang" }
+```
+
+Returns result lines derived from the Browserless response. If `BROWSERLESS_URL` is unset, the tool returns a clear configuration error.
 
 ### browser_content
 
@@ -107,7 +116,7 @@ Fetches fully rendered page content via Browserless, including JavaScript-render
 { "url": "https://example.com" }
 ```
 
-Returns plain text extracted from the rendered HTML, truncated to the same length as `web_fetch`. Use this for JS-heavy or interactive sites where `web_fetch` may miss content.
+Returns plain text extracted from the rendered HTML, truncated similarly to `web_fetch`. Use this for JS-heavy sites where `web_fetch` may miss content.
 
 ### browser_screenshot
 
@@ -119,7 +128,19 @@ Captures a PNG screenshot of a page via Browserless.
 
 Returns a `data:image/png;base64,...` string. Use `full_page=true` for a full scrollable page; otherwise only the viewport is captured.
 
-If `BROWSERLESS_URL` is unset or the Browserless service is unreachable, both tools fail fast with a clear error and the agent can fall back to `web_fetch`.
+The default supervisor in `internal/app` does **not** register `browser_screenshot`, and the sub-agent loader does not map the `browser_screenshot` tool name. Only `browser_search`, `browser_content`, and `web_fetch` are wired for the default supervisor; use `NewBrowserScreenshot` manually if you extend the app.
+
+If `BROWSERLESS_URL` is unset or Browserless is unreachable, Browserless-backed tools fail fast with a clear error and the agent can fall back to `web_fetch` where applicable.
+
+---
+
+## web_fetch
+
+Downloads a URL over HTTP and returns extracted plain text (no JavaScript). The implementation limits the raw body to 512 KiB before extraction and caps returned text at 10 000 Unicode code points (`internal/tools/web/web_fetch.go`). Default HTTP client timeout is 10 seconds.
+
+```json
+{ "url": "https://example.com" }
+```
 
 ---
 
@@ -142,7 +163,7 @@ Sends a Telegram message via the Bot API. Format (HTML, Markdown, or plain) is c
 | `document_url`   | string | no       | Optional HTTPS URL of a file to send as a document. When set (and `photo_*` and `document_path` are empty), the tool calls `sendDocument` with this URL and uses `text` as the caption (truncated to 1024 characters). |
 | `document_path`  | string | no       | Optional local filesystem path of a file to upload as a document. When set (and `photo_*` and `document_url` are empty), the tool uploads the file via `multipart/form-data` to `sendDocument` and uses `text` as the caption (truncated to 1024 characters). |
 
-`chat_id` becomes optional when `TELEGRAM_CHAT_ID` (or `telegram_chat_id` in config) is set; omitting it sends to the configured default chat.
+`chat_id` becomes optional when `TELEGRAM_CHAT_ID` (or `telegram.chat_id` in config) is set; omitting it sends to the configured default chat.
 
 At most one photo field (`photo_url` or `photo_path`) and at most one document field (`document_url` or `document_path`) may be set. Exactly one of the photo fields or one of the document fields may be provided; providing both a photo and a document in a single call is an error. When neither is set, the tool behaves as a plain `sendMessage` helper.
 
@@ -157,6 +178,12 @@ tools.NewTelegramSend(os.Getenv("TELEGRAM_BOT_TOKEN"), defaultChatID)
 
 ---
 
+## Long-term memory tools
+
+See `docs/memory.md`. `memory_save`, `memory_search`, and `memory_delete` are registered when Milvus-backed storage is available (`MEMORY_EMBED` + working `MILVUS_ADDR`).
+
+---
+
 ## Registering Tools
 
 Pass tools as a `[]core.Tool` slice to `core.Agent.Tools`:
@@ -166,6 +193,7 @@ agent := &core.Agent{
     Tools: []core.Tool{
         tools.NewReadFile(),
         tools.NewWriteFile(),
+        tools.NewAppendFile(),
         tools.NewEditFile(),
         tools.NewListDir(),
         tools.NewShellExec(false),

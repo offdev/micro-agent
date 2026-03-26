@@ -1,8 +1,7 @@
 # Multi-Agent System
 
 **Package:** `internal/multiagent`  
-**Related Milestone:** milestone-2  
-**Last Updated:** 2026-03-10 (logging added)
+**Last updated:** 2026-03-26
 
 ---
 
@@ -23,10 +22,10 @@ type Supervisor struct {
     Router Router
 }
 
-func New(agent *core.Agent, pool *Pool, router Router) *Supervisor
+func New(agent *core.Agent, pool *Pool, router Router, noSpawn bool) *Supervisor
 ```
 
-`Supervisor` embeds `*core.Agent` so it participates in the full callback and memory pipeline. `New` appends the `spawn_agent` tool to `agent.Tools`; do not register `spawn_agent` manually.
+`Supervisor` embeds `*core.Agent` so it participates in the full callback and memory pipeline. `New` appends the `spawn_agent` tool when `noSpawn` is false; do not register `spawn_agent` manually. The agent must not already include `spawn_agent` in `Tools` when calling `New`.
 
 `Supervisor.Run` delegates to `Agent.Run`. When the LLM invokes `spawn_agent`, the tool dispatches a sub-task to the pool asynchronously and returns the result.
 
@@ -89,7 +88,7 @@ Sends a single low-temperature completion to pick the best agent. Falls back to 
 
 ### spawn_agent Tool
 
-Registered automatically by `New`. Parameters:
+Registered automatically by `New(..., noSpawn=false)`. Parameters:
 
 | Field   | Type   | Required | Description                                              |
 |---------|--------|----------|----------------------------------------------------------|
@@ -110,7 +109,7 @@ Sub-agents are configured via JSON+Markdown pairs in `~/.micro-agent/agents`:
 - `~/.micro-agent/agents/<id>.json` — model parameters and tool selection
 - `~/.micro-agent/agents/<id>.md` — system prompt for the sub-agent
 
-On startup, the supervisor:
+On startup, `internal/app`:
 
 1. Scans `~/.micro-agent/agents` for `*.json` files.
 2. For each `<id>.json`, loads `<id>.md` as the prompt.
@@ -150,10 +149,18 @@ Minimal JSON schema:
 At startup, `internal/app` builds a `multiagent.Pool` by calling:
 
 ```go
-agents, err := multiagent.LoadAgentsFromDir("~/.micro-agent/agents", baseModel, mem, shellExecEnabled, browserlessURL, telegramToken, telegramChatID)
+agents, err := multiagent.LoadAgentsFromDir(
+    "~/.micro-agent/agents",
+    model,
+    mem,
+    shellExecEnabled,
+    browserlessURL,
+    telegramToken,
+    telegramChatID,
+)
 ```
 
-Each discovered config becomes a named sub-agent; routing then works as described above.
+Each discovered config becomes a named sub-agent; routing then works as described above. The default supervisor uses `multiagent.NewLLMRouter(provider, cfg.Model)` and `multiagent.New(supervisorAgent, pool, router, noSpawn)` where `noSpawn` comes from the `--no-spawn` / `--safe` CLI flags.
 
 ---
 
@@ -185,8 +192,8 @@ Pass one of the following flags to `ua` at startup:
 
 | Flag   | slog Level | Behaviour                                                                 |
 |--------|-----------|---------------------------------------------------------------------------|
-| (none) | Warn      | Existing behaviour: warnings and errors only                              |
-| `-v`   | Info      | High-level actions: loop start/end, LLM calls, tool names, token counts  |
+| (none) | Warn      | Warnings and errors only                                                  |
+| `-v`   | Info      | High-level actions: loop start/end, LLM calls, tool names, token counts   |
 | `-vv`  | Debug     | Intermediate detail: truncated content, params, and result summaries      |
 | `-vvv` | Trace     | Full detail: complete params JSON, full LLM responses, full tool results  |
 
@@ -215,25 +222,26 @@ Configuration is loaded by `internal/config.Load()` from a **nested JSON** file 
 
 ---
 
-## New Tools (v0.2)
+## Memory and Web Tools (supervisor defaults)
 
-### Memory Tools (`internal/tools/memory.go`)
+### Memory Tools (`internal/tools` → `memorytool`)
 
 | Tool name       | Description                                  | Required params        |
 |-----------------|----------------------------------------------|------------------------|
 | `memory_save`   | Save/upsert a key-content entry              | `key`, `content`       |
-| `memory_search` | Full-text or vector search                   | `query`                |
+| `memory_search` | Semantic search over Milvus (query embedding)| `query`                |
 | `memory_delete` | Delete entry by key                          | `key`                  |
 
-Wire with `tools.NewMemorySave(store)` etc., where `store` is a `core.MemoryStore`.
+Registered only when `memory.OpenStore` succeeds and returns a non-nil `core.MemoryStore`.
 
-### Web Tools (`internal/tools/search.go`, `web_fetch.go`)
+### Web and Browser Tools
 
-| Tool name       | Description                                       | Required params  |
-|-----------------|---------------------------------------------------|------------------|
-| `browser_search`| Web search via DuckDuckGo HTML results (no API)   | `query`          |
-| `web_fetch`     | Fetch URL, extract plain text                     | `url`            |
+| Tool name        | Description |
+|------------------|-------------|
+| `browser_search` | Web search via Browserless (`BROWSERLESS_URL` required) |
+| `browser_content`| Rendered page text via Browserless |
+| `web_fetch`      | HTTP fetch and plain-text extraction (no JS); ~512 KiB download cap, ~10 000 runes of extracted text |
 
-`browser_search` scrapes DuckDuckGo's normal HTML search results (not an API)
-and returns the top N results as `[index] title\nurl\nsnippet` lines.
-`web_fetch` strips HTML tags and truncates output at 10 000 characters.
+`browser_screenshot` is implemented (`tools.NewBrowserScreenshot`) but **not** wired in `internal/app/supervisor.go` (registration is commented out) and **not** listed in `internal/multiagent` `buildToolsForConfig`, so sub-agent JSON cannot enable it without code changes.
+
+Details and parameters: `docs/tools.md`.

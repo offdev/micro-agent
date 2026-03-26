@@ -1,4 +1,4 @@
-package telegramtool
+package telegram
 
 import (
 	"bytes"
@@ -320,4 +320,3 @@ func (t *telegramSendTool) postMultipart(ctx context.Context, endpoint string, f
 	defer resp.Body.Close()
 	return t.checkRespError(resp)
 }
-

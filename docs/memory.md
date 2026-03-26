@@ -1,21 +1,23 @@
 # memory — Session and Long-Term Memory
 
 **Package path:** `offdev/micro-agent-go/internal/memory`  
-**Last updated:** 2026-03-12  
-**Milestone:** 1 (Foundation), 4 (Context & Memory)
+**Last updated:** 2026-03-26
 
 ---
 
 ## Overview
 
-The `memory` package provides two concrete storage implementations:
+The `memory` package provides:
 
-| Type | Purpose | Backend |
-|------|---------|---------|
+| Component | Purpose | Backend |
+|-----------|---------|---------|
 | `SessionStore` | In-memory conversation history per session | `sync.RWMutex` + `map` |
-| `SQLiteStore` | Persistent long-term memory across sessions | `modernc.org/sqlite` (pure Go) |
+| `MilvusStore` (via `OpenStore`) | Persistent long-term memory across sessions | [Milvus](https://milvus.io) + `github.com/milvus-io/milvus-sdk-go/v2` |
+| SQLite (cron only) | Tick persistence for the heartbeat channel | `modernc.org/sqlite` in `internal/channel/cron` |
 
-Both are safe for concurrent use.
+The `MEMORY_DB` / `memory.path` config value is the SQLite path used **only** by the cron channel for `cron_ticks`, not for long-term memory.
+
+Both `SessionStore` and `MilvusStore` are safe for concurrent use.
 
 ---
 
@@ -31,7 +33,7 @@ store.Put("chat-session-1", conv)           // trims to maxMsgs if configured
 store.Delete("chat-session-1")
 ```
 
-**Sliding window:** When `maxMsgs > 0`, `Put` trims the oldest messages beyond the limit. The
+**Sliding window:** When `maxMsgs > 0`, `Put` trims the oldest non-system messages beyond the limit. The
 system message (first message with `Role == RoleSystem`) is always preserved.
 
 **System prompt loading:** At startup, `internal/app` builds the supervisor's system prompt from:
@@ -42,29 +44,19 @@ system message (first message with `Role == RoleSystem`) is always preserved.
   its content is **appended** to the system prompt (after SYSTEM.md or fallback). Example content
   lives under `examples/workdir/`.
 
-**Context compaction:** Higher-level context compaction (truncate vs. summarize) is configured
-via `internal/config` (nested JSON + env). See `docs/config.md`. Resolved values used by `internal/app`:
+**Context compaction:** Resolved in `internal/config` (nested JSON + env); see `docs/config.md`.
 
-- `AGENT_MAX_MESSAGES` (env or `default.max_messages`): maximum messages per session; `0` = unlimited.
-- `COMPACTION_STRATEGY` (env or `default.compaction_strategy`): `"truncate"` (default) or `"summarize"`.
-- `COMPACTION_THRESHOLD` (env or `default.compaction_threshold`): token threshold; when unset or `<= 0`,
-  the runtime uses `0.75 * AGENT_MAX_TOKENS`.
-
-For the `"summarize"` strategy, the runtime:
-
-1. Estimates token count as `len(content) / 4` per message.
-2. When the estimate exceeds the threshold, preserves the system message and the most recent
-   `N` messages (currently `N = 10`).
-3. Summarizes the older middle slice into a single assistant message.
-4. Stores the compacted conversation back via `SessionStore.Put`.
+- **`default.max_messages` / `AGENT_MAX_MESSAGES`:** Applied in `SessionStore.Put` as a sliding window (`0` = unlimited).
+- **`default.compaction_strategy` / `COMPACTION_STRATEGY`:** `truncate` (default) or `summarize`.
+  - `truncate`: no extra compaction after a turn; only the sliding window above applies when `max_messages > 0`.
+  - `summarize`: after each successful agent run, if estimated tokens (`len(content)/4` per message) exceed `COMPACTION_THRESHOLD`, `internal/app` runs `runSummarizeCompaction`: keeps the system message (if any), replaces the middle of the history with one assistant message containing a summary, and keeps the last 10 messages. Uses a non-streaming `Supervisor.Run` on a synthetic conversation (see `internal/app/compaction.go`).
+- **`default.compaction_threshold` / `COMPACTION_THRESHOLD`:** Token threshold for summarization; when unset or `<= 0`, the runtime uses `0.75 * AGENT_MAX_TOKENS`.
 
 ---
 
-## Milvus-backed Long-Term Memory
+## Long-Term Memory (Milvus)
 
-Long-term memory is implemented as a `core.MemoryStore` backed by [Milvus](https://milvus.io),
-accessed via the official Go client `github.com/milvus-io/milvus-sdk-go/v2`. SQLite is no longer
-used for long-term memory; it remains only for cron tick persistence.
+Long-term memory is a `core.MemoryStore` backed by Milvus. `internal/memory.OpenStore` connects using `config.Config` (`MILVUS_ADDR` and optional auth/database/collection fields).
 
 ### Collection schema
 
@@ -90,44 +82,36 @@ On first use the store:
 2. Creates the collection with a `FloatVector` `embedding` field at that dimension.
 3. Creates a `FLAT` index on `embedding`.
 
-Vector search uses the Milvus `COSINE` metric over this index. From the caller’s perspective
-search remains O(1); Milvus is responsible for the actual ANN/scan complexity.
+Vector search uses the Milvus `COSINE` metric over this index.
 
 ### Constructor and embedding flow
 
 `internal/app` wires the store as:
 
 ```go
-embed := provider.Embed // when MEMORY_EMBED is true
+var embed memory.EmbedFunc
+if cfg.MemoryEmbed {
+    embed = provider.Embed
+}
 store, err := memory.OpenStore(cfg, embed)
 ```
 
-- When `embed` is nil (e.g. `MEMORY_EMBED=false` or backend lacks `/v1/embeddings`), `OpenStore`
-  returns `nil` and the agent runs without long-term memory.
-- When `embed` is non-nil, `MilvusStore.Save` automatically calls `embed(content)` if
-  `Memory.Embedding` is empty; embeddings are stored in the `embedding` vector field.
+- When `embed` is nil (`MEMORY_EMBED=false` or embeddings not used), `OpenStore` returns `(nil, nil)` and the agent runs without long-term memory tools.
+- When `embed` is non-nil but `MILVUS_ADDR` is empty, `OpenStore` returns an error; the app logs a warning and continues without long-term memory.
+- When `embed` is non-nil and Milvus is configured, `MilvusStore.Save` calls `embed(content)` if `Memory.Embedding` is empty; vectors are stored in the `embedding` field.
+
+The JSON `memory.backend` field is accepted for compatibility but **not** read by `internal/config` resolution; long-term memory is always Milvus when embeddings are enabled and Milvus is reachable.
 
 ### Search and tag filtering
 
-`Search(ctx, query, topK, opts)` works as follows:
+`Search(ctx, query, topK, opts)`:
 
-1. Generate a query embedding via `EmbedFunc(query)`.
-2. Call Milvus `Search` on the `embedding` field with metric `COSINE` and index `FLAT`.
-3. Request `key`, `content`, `tags`, `ts`, and `agent_id` as output fields.
-4. Reconstruct `[]core.Memory` from the result set.
+1. Generates a query embedding via `EmbedFunc(query)`.
+2. Calls Milvus `Search` on `embedding` with metric `COSINE` and index `FLAT`.
+3. Requests `key`, `content`, `tags`, `ts`, and `agent_id` as output fields.
+4. Reconstructs `[]core.Memory` from the result set.
 
-When `opts.TagsInclude` is non-empty, the store performs client-side tag filtering:
-
-- `tags` is stored as a JSON-encoded `[]string`.
-- Results are restricted to memories whose decoded tag set intersects `opts.TagsInclude`.
-
-The `memory_search` tool continues to expose tag filters via the optional `tags` parameter.
-
-### Tag filtering
-
-`Search(ctx, query, topK, opts)` accepts optional `*core.SearchOptions`. When `opts.TagsInclude` is
-non-empty, results are restricted to memories that have at least one of those tags (stored in the
-`tags` JSON array). The `memory_search` tool exposes this via an optional `tags` parameter.
+When `opts.TagsInclude` is non-empty, the store filters client-side: `tags` is JSON-encoded `[]string`, and only memories whose tag set intersects `opts.TagsInclude` are kept. The `memory_search` tool exposes this via an optional `tags` parameter.
 
 ### EmbedFunc
 
@@ -135,5 +119,4 @@ non-empty, results are restricted to memories that have at least one of those ta
 type EmbedFunc func(ctx context.Context, text string) ([]float32, error)
 ```
 
-`llamacpp.Provider.Embed` satisfies this signature and calls `POST /v1/embeddings` on the
-llama-server sidecar.
+`llamacpp.Provider.Embed` satisfies this and calls `POST /v1/embeddings` on the llama-server sidecar.

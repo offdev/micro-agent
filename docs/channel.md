@@ -2,8 +2,7 @@
 
 **Package path:** `offdev/micro-agent-go/internal/channel`, `offdev/micro-agent-go/internal/channel/cli`,
 `offdev/micro-agent-go/internal/channel/telegram`, `offdev/micro-agent-go/internal/channel/cron`  
-**Last updated:** 2026-03-12  
-**Milestone:** 1 (Foundation), 3 (Channels), 4 (Context & Memory), 6 (Thinking & Streaming)
+**Last updated:** 2026-03-26
 
 ---
 
@@ -29,7 +28,6 @@ type Channel interface {
     ID() string
     Receive(ctx context.Context) (*InboundMessage, error)
     Send(ctx context.Context, msg *OutboundMessage) error
-    Stream(ctx context.Context, chunks <-chan string) error
     StreamChunks(ctx context.Context, chunks <-chan StreamChunk) error
     Close() error
 }
@@ -76,24 +74,20 @@ A readline-based interactive terminal channel. Single session ID (`"cli"`).
 ch, err := cli.New("ua> ")
 defer ch.Close()
 
-msg, err := ch.Receive(ctx)   // blocks until user hits Enter; returns context.Canceled on ^C / EOF
+msg, err := ch.Receive(ctx)   // blocks until user hits Enter; returns context. Canceled on ^C / EOF
 ch.Send(ctx, &channel.OutboundMessage{Content: "Hello!"})
-ch.Stream(ctx, chunkChan)     // writes chunks to stdout as they arrive, flushes each write
+ch.StreamChunks(ctx, chunkChan)
 ```
 
 **History:** Input history is persisted to `~/.micro-agent/history` (readline default).
 
 **Interrupt:** `^C` returns `context.Canceled` from `Receive`. `EOF` does the same.
 
-**Stream:** Writes each `string` chunk from the channel to stdout as they arrive, followed by
-a trailing newline when the chunks channel closes.
-
-**StreamChunks (thinking):** When the LLM streams thinking/reasoning (e.g. llama-server
-`reasoning_content`), the app uses `StreamChunks`: thinking chunks are shown in dim grey
-(256-color 240), main response in light grey (244). Two line breaks are inserted after
-the thinking part ends and before the main response. Thinking is displayed only and is
-not stored in session history. If the provider does not expose thinking, only content
-chunks are sent and behaviour matches the single-stream case.
+**StreamChunks:** Writes each chunk to stdout as it arrives. When `StreamChunk.Thinking` is true,
+text is dim grey (256-color 240); otherwise light grey (244). Two line breaks are inserted after
+the thinking segment ends and before the main reply. Thinking is display-only and is not stored
+in session history. After a run completes, `internal/app` skips `Send` for the CLI channel because
+the reply was already streamed.
 
 ---
 
@@ -145,7 +139,7 @@ dropped rather than blocking the poll loop.
 ## Cron / Heartbeat Channel (`internal/channel/cron`)
 
 A periodic heartbeat channel for autonomous, headless agent operation. Fires a synthetic
-`InboundMessage` at a fixed interval. Inspired by the OpenClaw autonomous agent pattern.
+`InboundMessage` at a fixed interval.
 
 ```go
 ch, err := cron.New(
@@ -174,7 +168,8 @@ On each tick, the channel truncates the current time to the interval boundary an
 `last_tick >= tickTime`. If already recorded, the tick is skipped. This prevents re-execution
 after a process restart.
 
-**Send / Stream:** Both are no-ops; the cron channel has no human recipient.
+**Send / StreamChunks:** `Send` is a no-op; `StreamChunks` drains the chunk channel without writing
+anywhere (the cron channel has no human recipient for streamed text).
 
 **Configuration:** Channel-related options are resolved by `internal/config` (nested JSON + env; see `docs/config.md`). Environment variables override file values. Used when building channels in `internal/app`:
 
@@ -191,7 +186,7 @@ content is used as the tick message. Otherwise a built-in fallback prompt is use
 
 ## Runtime Modes
 
-Mode is determined in `cmd/ua` (parseMode) and passed to `internal/app.Run`. Interactive vs daemon controls whether the CLI channel is started and where log output goes.
+Mode is determined in `cmd/ua` (`parseMode`) and passed to `internal/app.Run`. Interactive vs daemon controls whether the CLI channel is started and where log output goes.
 
 ### Interactive (default when stdin is a TTY, or `--interactive`)
 
@@ -216,11 +211,12 @@ for clean shutdown on `SIGINT`/`SIGTERM`.
 
 ```go
 type MyChannel struct { /* ... */ }
+
 func (c *MyChannel) ID() string { return "my-channel" }
 func (c *MyChannel) Receive(ctx context.Context) (*channel.InboundMessage, error) { /* ... */ }
 func (c *MyChannel) Send(ctx context.Context, msg *channel.OutboundMessage) error { /* ... */ }
-func (c *MyChannel) Stream(ctx context.Context, chunks <-chan string) error       { /* ... */ }
-func (c *MyChannel) Close() error                                                  { /* ... */ }
+func (c *MyChannel) StreamChunks(ctx context.Context, chunks <-chan channel.StreamChunk) error { /* ... */ }
+func (c *MyChannel) Close() error { /* ... */ }
 ```
 
-Register it in `internal/app/app.go`'s `Run()` alongside the existing channels.
+Register it in `internal/app/app.go`'s `Run()` (or `buildChannels`) alongside the existing channels.

@@ -1,8 +1,7 @@
 # core — Fundamental Types and Interfaces
 
 **Package path:** `offdev/micro-agent-go/internal/core`  
-**Last updated:** 2026-03-11  
-**Milestone:** 1 (Foundation), 6 (Thinking & Streaming)
+**Last updated:** 2026-03-26
 
 ---
 
@@ -65,15 +64,16 @@ type ToolDef struct {
 
 ```go
 type ModelConfig struct {
-    Provider         LLMProvider
-    Name             string
-    MaxTokens        int
-    Temperature      float32
-    TopP             float32   // nucleus sampling; 0 = provider default
-    TopK             int       // top-K sampling; 0 = provider default
-    MinP             float32   // min token probability; 0 = provider default
-    PresencePenalty  float32   // 0 = provider default
-    RepetitionPenalty float32  // 0 = provider default
+    Provider          LLMProvider
+    Name              string
+    MaxTokens         int
+    Temperature       float32
+    TopP              float32   // nucleus sampling; 0 = provider default
+    TopK              int       // top-K sampling; 0 = provider default
+    MinP              float32   // min token probability; 0 = provider default
+    PresencePenalty   float32   // 0 = provider default
+    RepetitionPenalty float32   // 0 = provider default
+    ThinkingEnabled   *bool     // nil = omit from API / provider default
 }
 ```
 
@@ -101,9 +101,9 @@ type Response struct {
 }
 
 type Delta struct {
-    Content  string   // incremental text (thinking or main response)
-    Done     bool     // true on final chunk
-    Thinking bool     // true when Content is reasoning (display only; not persisted)
+    Content  string    // incremental text (thinking or main response)
+    Done     bool      // true on final chunk
+    Thinking bool      // true when Content is reasoning (display only; not persisted)
     Final    *Response // set on Done chunk with accumulated content + tool_calls
 }
 
@@ -147,6 +147,8 @@ thinking/reasoning (e.g. llama-server with `reasoning_content`), deltas may have
 accumulated response so the agent can append the assistant message without a separate
 `Complete` call.
 
+`CompletionRequest` includes `ThinkingEnabled *bool` (wired to the provider when non-nil).
+
 ### MemoryStore
 
 ```go
@@ -176,26 +178,27 @@ type Callback interface {
 ```
 
 `CallbackChain` is `[]Callback`. A nil slice is valid. `BeforeLLMCall` chains messages through
-each callback in sequence. Errors from `AfterToolExecution` are propagated but do not abort the
-agent loop. Use `NoopCallback` as a base when only some hooks are needed.
+each callback in sequence. Errors from `AfterToolExecution` are ignored by the agent loop (the
+hook is best-effort logging). Use `NoopCallback` as a base when only some hooks are needed.
 
 ---
 
 ## Agent Loop
 
-`Agent.Run(ctx, conv, streamConsumer)` implements the loop. Pass `nil` for non-streaming.
+`Agent.Run(ctx, conv, streamConsumer)` implements the loop. Pass `nil` for `streamConsumer` for non-streaming.
 
-1. Prepend system message (if `Instructions` is set and first message is not already a system message)
+1. Prepend system message (if `Instructions` is set and first message is not already system)
 2. `CallbackChain.BeforeAgentLoop`
 3. Per iteration:
    a. `CallbackChain.BeforeLLMCall` (may mutate messages)
-   b. When `streamConsumer` is non-nil: `Provider.Stream`, invoke `streamConsumer` for each delta, use `Delta.Final` (or fallback to `Complete`) for the response. Otherwise: `Provider.Complete`
-   c. `CallbackChain.AfterLLMCall`
-   d. Append assistant message (only the final reply; thinking is not persisted)
-   e. If no tool calls → break
-   f. Dispatch tool calls concurrently (`sync.WaitGroup`), applying `BeforeToolExecution` /
+   b. LLM turn: up to `emptyResponseMaxRetries + 1` attempts. If the model returns empty content and no tool calls, the loop injects a synthetic user nudge (`emptyResponseRetryNudge`) and retries; after exhausting retries, `Run` returns an error.
+   c. When `streamConsumer` is non-nil: `Provider.Stream`, invoke `streamConsumer` for each delta, use `Delta.Final` (or fallback to `Complete` if `Final` is nil). Otherwise: `Provider.Complete`
+   d. `CallbackChain.AfterLLMCall`
+   e. Append assistant message (final reply only; thinking is not persisted)
+   f. If no tool calls → break
+   g. Dispatch tool calls concurrently (`sync.WaitGroup`), applying `BeforeToolExecution` /
       `AfterToolExecution` per call
-   g. Append tool results
+   h. Append tool results
 4. `CallbackChain.AfterAgentLoop`
 
 `Agent` is safe for concurrent use across multiple goroutines (each with its own `Conversation`).

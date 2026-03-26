@@ -1,8 +1,7 @@
 # provider/llamacpp — llama-server HTTP Provider
 
 **Package path:** `offdev/micro-agent-go/internal/provider/llamacpp`  
-**Last updated:** 2026-03-11  
-**Milestone:** 1 (Foundation), 6 (Thinking & Streaming)
+**Last updated:** 2026-03-26
 
 ---
 
@@ -12,7 +11,7 @@
 process over HTTP. It uses the OpenAI-compatible REST API exposed by llama-server. No CGo,
 no embedding of llama.cpp, no API key required.
 
-Default target: `llama-server` running on `localhost:8080`, GPU-accelerated on an RTX 4090.
+Default target in examples: `llama-server` on `http://localhost:8080` (override with config / `LLAMA_URL`).
 
 ---
 
@@ -79,13 +78,16 @@ for reasoning fragments and `Delta{Thinking: false, Content: ...}` for the main 
 final delta has `Done: true` and `Final` set with accumulated content and tool_calls. If the
 server does not send `reasoning_content`, only content deltas are emitted (no thinking).
 
+When `CompletionRequest.ThinkingEnabled` is non-nil, the provider maps it to the request body (e.g.
+chat-template / thinking flags) as supported by the server.
+
 ---
 
 ## Embed
 
 `Provider.Embed` calls `POST /v1/embeddings` and returns the first embedding vector. This
-method is outside the `core.LLMProvider` interface and is wired into `memory.SQLiteStore`
-as the `EmbedFunc` for semantic vector search.
+method is outside the `core.LLMProvider` interface. `internal/app` passes it to `memory.OpenStore`
+as `memory.EmbedFunc` when `MEMORY_EMBED` is true, for Milvus vector storage and search.
 
 ---
 

@@ -1,8 +1,7 @@
 # Configuration
 
 **Package:** `internal/config`  
-**Last updated:** 2026-03-12  
-**Milestone:** 5 (JSON config & Docker)
+**Last updated:** 2026-03-26
 
 ---
 
@@ -16,11 +15,13 @@ Configuration is loaded from a JSON file and environment variables. **Environmen
 
 | Top-level key | Description |
 |---------------|-------------|
-| `default` | Provider, model, base_url, max_tokens, workdir, log_file, compaction, shell_exec, top_p, top_k, min_p, presence_penalty, repetition_penalty |
+| `default` | Provider, model, base_url, max_tokens, max_messages, workdir, log_file, compaction, shell_exec, top_p, top_k, min_p, presence_penalty, repetition_penalty |
 | `llamacpp` | host, port — used to build base URL when `default.base_url` is absent |
-| `memory` | backend, path, embed — long-term memory DB path and whether to use embeddings (default true) |
+| `memory` | path (`MEMORY_DB`, cron SQLite), embed, milvus_addr, milvus_username, milvus_password, milvus_db, milvus_collection — see below |
 | `channels` | telegram (token, chat_id), cron (enabled, interval, heartbeat_file) |
 | `tools` | browserless_url |
+
+**Long-term memory:** Implemented with Milvus. The `memory.path` value is the SQLite database path used **only** by the cron channel for tick persistence (`MEMORY_DB`). Milvus connection settings come from `memory.milvus_*` and env vars (`MILVUS_ADDR`, etc.). The `memory.backend` JSON field is not read by `config.Load()`; it may appear in examples for documentation only.
 
 **Base URL:** `default.base_url` wins if set. Otherwise `llamacpp.host` + `llamacpp.port` are used (default host `127.0.0.1`, port `8080`). The env var `LLAMA_URL` overrides any file value.
 
@@ -42,12 +43,17 @@ See `examples/config.json` for a full valid example. Minimal:
     "log_file": "~/.micro-agent/ua.log"
   },
   "llamacpp": { "host": "127.0.0.1", "port": 8080 },
-  "memory": { "backend": "sqlite", "path": "~/.micro-agent/mem.db", "embed": true },
+  "memory": {
+    "path": "~/.micro-agent/mem.db",
+    "embed": true,
+    "milvus_addr": "localhost:19530",
+    "milvus_collection": "memories"
+  },
   "channels": {
     "telegram": { "token": "", "chat_id": 0 },
     "cron": { "enabled": false, "interval": "1m", "heartbeat_file": "HEARTBEAT.md" }
   },
-  "tools": { "browserless_url": "" }
+  "tools": { "browserless_url": "http://localhost:3000" }
 }
 ```
 
@@ -70,9 +76,9 @@ Env always overrides the config file. Common variables:
 | `AGENT_PRESENCE_PENALTY` | Presence penalty (0 = provider default) | `0` |
 | `AGENT_REPETITION_PENALTY` | Repetition penalty (0 = provider default) | `0` |
 | `WORKDIR` | Working directory | `~/.micro-agent/workdir` |
-| `MEMORY_DB` | SQLite DB path used only by the cron channel for tick persistence | `~/.micro-agent/mem.db` |
-| `MEMORY_EMBED` | Enable Milvus-backed semantic memory (requires backend `/v1/embeddings`) | `true` |
-| `MILVUS_ADDR` | Milvus endpoint (host:port) for long-term memory | `localhost:19530` |
+| `MEMORY_DB` | SQLite DB path for **cron tick persistence only** | `~/.micro-agent/mem.db` |
+| `MEMORY_EMBED` | Enable embeddings + Milvus long-term memory | `true` |
+| `MILVUS_ADDR` | Milvus endpoint (host:port) | — (required for long-term memory when embed is on) |
 | `MILVUS_USERNAME` | Optional Milvus username | — |
 | `MILVUS_PASSWORD` | Optional Milvus password | — |
 | `MILVUS_DB` | Optional Milvus logical database name | — |
@@ -81,7 +87,7 @@ Env always overrides the config file. Common variables:
 | `COMPACTION_STRATEGY` | `truncate` or `summarize` | `truncate` |
 | `COMPACTION_THRESHOLD` | Token threshold for summarization | `0.75 * AGENT_MAX_TOKENS` |
 | `SHELL_EXEC` | Enable shell_exec tool | `false` |
-| `BROWSERLESS_URL` | Browserless Chromium base URL (e.g. `http://localhost:3000`) used by browser_content, browser_screenshot, and browser_search tools | — |
+| `BROWSERLESS_URL` | Browserless Chromium base URL for browser_search, browser_content, browser_screenshot | — |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token (enables Telegram channel) | — |
 | `TELEGRAM_CHAT_ID` | Default chat ID for telegram_send | `0` |
 | `CRON_ENABLED` | Enable cron/heartbeat channel | `false` |
@@ -90,18 +96,35 @@ Env always overrides the config file. Common variables:
 
 ---
 
+## CLI flags (`cmd/ua`)
+
+Parsed from `os.Args` (not the JSON file):
+
+| Flag | Effect |
+|------|--------|
+| `--interactive` / `-interactive` | Force CLI channel even when stdin is not a TTY |
+| `--daemon` / `-daemon` | Force daemon mode (no CLI) |
+| `-v` / `-vv` / `-vvv` | Log verbosity (info / debug / trace); see `docs/multiagent.md` |
+| `--no-fs` | Disable `write_file`, `append_file`, `edit_file`, `shell_exec` for supervisor and sub-agents |
+| `--no-web` | Disable `browser_search`, `browser_content`, `web_fetch` |
+| `--no-spawn` | Omit `spawn_agent` (no sub-agent delegation) |
+| `--safe` | Equivalent to `--no-fs` + `--no-web` + `--no-spawn` |
+| `--agent=<id>` / `-agent=<id>` | Run with the sub-agent `id` from `~/.micro-agent/agents` as the sole agent (instructions, model, tools from that config) |
+
+---
+
 ## Resolved Config struct
 
-`config.Load()` returns a single `Config` struct used by `internal/app` and `cmd/ua`. All paths are expanded; durations are parsed. No consumer code needs to know about the nested file shape. Milvus connection fields (`MilvusAddr`, `MilvusUsername`, `MilvusPassword`, `MilvusDBName`, `MilvusCollection`) are resolved from the `memory` section and corresponding env vars.
+`config.Load()` returns a single `Config` struct used by `internal/app` and `cmd/ua`. All paths are expanded; durations are parsed. No consumer code needs to know about the nested file shape. Milvus fields (`MilvusAddr`, `MilvusUsername`, `MilvusPassword`, `MilvusDBName`, `MilvusCollection`) are resolved from the `memory` section and corresponding env vars.
 
 ---
 
 ## Docker
 
-The agent can run in Docker; llama-server is **not** in the same compose. It must be running elsewhere (e.g. on the host). From repo root:
+The agent can run in Docker; llama-server is **not** managed in compose and must run elsewhere (e.g. on the host). From repo root:
 
 ```bash
-docker compose -f deploy/docker-compose.yml up --build
+docker compose up --build
 ```
 
-Set `LLAMA_URL` so the agent reaches llama-server (e.g. `http://host.docker.internal:8080` when llama-server runs on the host). The compose file mounts volumes for workdir and (optional) cron tick DB; `WORKDIR` and `MEMORY_DB` are set in the service environment. **Milvus standalone** is included in the same compose (etcd, minio, standalone); the agent service has `MILVUS_ADDR=standalone:19530` and starts after Milvus is healthy. See `docker-compose.yml` and `deploy/Dockerfile`.
+The compose file is `docker-compose.yml` at the repository root; the `ua` service uses `dockerfile: deploy/Dockerfile`. Set `LLAMA_URL` so the agent reaches llama-server (e.g. `http://host.docker.internal:8080` when llama-server runs on the host). The stack includes Milvus (etcd, minio, standalone), optional Browserless, and optional Attu; services use `network_mode: host` as defined in the file. See `docker-compose.yml` and `deploy/Dockerfile`.

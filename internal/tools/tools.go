@@ -5,7 +5,7 @@ import (
 	"offdev/micro-agent-go/internal/tools/filesystem"
 	"offdev/micro-agent-go/internal/tools/memorytool"
 	"offdev/micro-agent-go/internal/tools/shell"
-	"offdev/micro-agent-go/internal/tools/telegramtool"
+	"offdev/micro-agent-go/internal/tools/telegram"
 	"offdev/micro-agent-go/internal/tools/web"
 )
 
@@ -44,7 +44,7 @@ func NewShellExec(enabled bool) *ShellExecTool { return shell.NewShellExec(enabl
 // token is the bot token (TELEGRAM_BOT_TOKEN).
 // defaultChatID, when non-zero, is used when the caller omits chat_id.
 func NewTelegramSend(token string, defaultChatID int64) core.Tool {
-	return telegramtool.NewTelegramSend(token, defaultChatID)
+	return telegram.NewTelegramSend(token, defaultChatID)
 }
 
 // NewWebFetch returns a tool that downloads a URL and returns its plain-text content.
