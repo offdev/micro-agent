@@ -115,6 +115,7 @@ func (a *Agent) Run(ctx context.Context, conv *Conversation, streamConsumer Stre
 				MinP:              a.Model.MinP,
 				PresencePenalty:   a.Model.PresencePenalty,
 				RepetitionPenalty: a.Model.RepetitionPenalty,
+				ThinkingEnabled:   a.Model.ThinkingEnabled,
 			}
 
 			if streamConsumer != nil {

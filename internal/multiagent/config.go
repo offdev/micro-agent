@@ -21,8 +21,8 @@ type subAgentConfig struct {
 	PresencePenalty   *float32 `json:"presence_penalty,omitempty"`
 	RepetitionPenalty *float32 `json:"repetition_penalty,omitempty"`
 
-	// ThinkingEnabled is reserved for future use when the provider exposes an
-	// explicit reasoning/thinking switch. It is currently parsed but ignored.
+	// ThinkingEnabled requests reasoning/thinking output when the provider supports it (e.g. Qwen 3.5
+	// via llama-server: sends chat_template_kwargs enable_thinking). Omitted or nil uses provider default.
 	ThinkingEnabled *bool `json:"thinking_enabled,omitempty"`
 
 	// Tools is the list of built-in tools this sub-agent should have access to.

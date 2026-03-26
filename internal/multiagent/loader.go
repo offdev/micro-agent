@@ -110,6 +110,9 @@ func LoadAgentsFromDir(
 		if cfg.RepetitionPenalty != nil {
 			model.RepetitionPenalty = *cfg.RepetitionPenalty
 		}
+		if cfg.ThinkingEnabled != nil {
+			model.ThinkingEnabled = cfg.ThinkingEnabled
+		}
 
 		toolsList := buildToolsForConfig(cfg.Tools, mem, shellExecEnabled, browserlessURL, telegramToken, telegramChatID, logger)
 		if len(toolsList) == 0 {

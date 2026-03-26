@@ -47,6 +47,10 @@ type CompletionRequest struct {
 
 	// RepetitionPenalty penalises token repetition. 0 uses the provider default.
 	RepetitionPenalty float32
+
+	// ThinkingEnabled, when non-nil, requests reasoning/thinking output (e.g. enable_thinking for
+	// llama-server/Qwen). Nil means omit the parameter and use provider default.
+	ThinkingEnabled *bool
 }
 
 // Response is the result of a non-streaming LLM completion.

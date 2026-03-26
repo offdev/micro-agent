@@ -130,17 +130,18 @@ type oaiTool struct {
 }
 
 type chatRequest struct {
-	Model             string       `json:"model"`
-	Messages          []oaiMessage `json:"messages"`
-	Tools             []oaiTool    `json:"tools,omitempty"`
-	MaxTokens         int          `json:"max_tokens,omitempty"`
-	Temperature       float32      `json:"temperature,omitempty"`
-	TopP              *float32     `json:"top_p,omitempty"`
-	TopK              *int         `json:"top_k,omitempty"`
-	MinP              *float32     `json:"min_p,omitempty"`
-	PresencePenalty   *float32     `json:"presence_penalty,omitempty"`
-	RepetitionPenalty *float32     `json:"repetition_penalty,omitempty"`
-	Stream            bool         `json:"stream"`
+	Model              string         `json:"model"`
+	Messages           []oaiMessage   `json:"messages"`
+	Tools              []oaiTool      `json:"tools,omitempty"`
+	MaxTokens          int            `json:"max_tokens,omitempty"`
+	Temperature        float32        `json:"temperature,omitempty"`
+	TopP               *float32       `json:"top_p,omitempty"`
+	TopK               *int           `json:"top_k,omitempty"`
+	MinP               *float32       `json:"min_p,omitempty"`
+	PresencePenalty    *float32       `json:"presence_penalty,omitempty"`
+	RepetitionPenalty  *float32       `json:"repetition_penalty,omitempty"`
+	Stream             bool           `json:"stream"`
+	ChatTemplateKwargs map[string]any `json:"chat_template_kwargs,omitempty"`
 }
 
 type chatResponse struct {
@@ -448,6 +449,9 @@ func (p *Provider) buildChatRequest(req *core.CompletionRequest, stream bool) ch
 	}
 	if req.RepetitionPenalty != 0 {
 		cr.RepetitionPenalty = &req.RepetitionPenalty
+	}
+	if req.ThinkingEnabled != nil {
+		cr.ChatTemplateKwargs = map[string]any{"enable_thinking": *req.ThinkingEnabled}
 	}
 	return cr
 }

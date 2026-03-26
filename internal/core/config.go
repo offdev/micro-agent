@@ -36,4 +36,8 @@ type ModelConfig struct {
 
 	// RepetitionPenalty penalises token repetition (e.g. 1.0 = off). 0 defers to the provider default.
 	RepetitionPenalty float32
+
+	// ThinkingEnabled, when non-nil, requests reasoning/thinking output from the model when supported
+	// (e.g. Qwen 3 via llama-server chat_template_kwargs enable_thinking). Nil means provider default.
+	ThinkingEnabled *bool
 }
