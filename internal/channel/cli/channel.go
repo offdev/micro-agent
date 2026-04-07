@@ -42,11 +42,11 @@ func New(prompt string) (*Channel, error) {
 	// block forever in buf.ReadRune() if it was kicked before shutdown.
 	cs := readline.NewCancelableStdin(os.Stdin)
 	rl, err := readline.NewEx(&readline.Config{
-		Stdin:           cs,
-		Prompt:          ansiBlue + prompt + ansiReset,
-		HistoryFile:     os.ExpandEnv("$HOME/.micro-agent/history"),
-		InterruptPrompt: "^C",
-		EOFPrompt:       "exit",
+		Stdin:                  cs,
+		Prompt:                 ansiBlue + prompt + ansiReset,
+		DisableAutoSaveHistory: true,
+		InterruptPrompt:        "^C",
+		EOFPrompt:              "exit",
 	})
 	if err != nil {
 		cs.Close()

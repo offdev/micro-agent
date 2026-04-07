@@ -136,7 +136,11 @@ func processMessage(
 	if env.ch.ID() == channelIDTelegram {
 		ctx = context.WithValue(ctx, telegram.SessionIDKey, env.msg.SessionID)
 	}
-	chunkChan := make(chan channel.StreamChunk, 32)
+	// Large buffer avoids deadlock: runStreamingTurn may enqueue many deltas before
+	// StreamChunks drains; if StreamChunks blocks on stdout (Print/Sync), a small buffer
+	// fills, streamConsumer blocks inside Run, chunkChan never closes, and CLI respDone
+	// is never released (no prompt / no further input).
+	chunkChan := make(chan channel.StreamChunk, 2048)
 	defer close(chunkChan)
 	go func() {
 		_ = env.ch.StreamChunks(ctx, chunkChan)
