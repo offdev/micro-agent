@@ -5,6 +5,7 @@ package http
 import (
 	"context"
 	"embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,10 +13,12 @@ import (
 	"io/fs"
 	stdhttp "net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"offdev/micro-agent-go/internal/attachments"
 	"offdev/micro-agent-go/internal/channel"
 )
 
@@ -25,7 +28,8 @@ const (
 	defaultListenAddr  = "127.0.0.1:8765"
 	defaultReqTimeout  = 5 * time.Minute
 	shutdownTimeout    = 5 * time.Second
-	maxRequestBodySize = 1 << 20 // 1 MiB
+	maxJSONBodySize    = 1 << 20 // 1 MiB
+	maxMultipartMemory = 8 << 20 // 8 MiB (multipart file uploads)
 	headerContentType  = "Content-Type"
 	headerCacheControl = "Cache-Control"
 	headerConnection   = "Connection"
@@ -43,9 +47,11 @@ type contextKey string
 // SessionIDKey stores the session ID for StreamChunks/Send routing.
 const SessionIDKey contextKey = "session_id"
 
-type chatRequest struct {
-	SessionID string `json:"session_id"`
-	Message   string `json:"message"`
+// parsedChat is the normalized chat request (JSON or multipart).
+type parsedChat struct {
+	SessionID   string
+	Message     string
+	Attachments []channel.Attachment
 }
 
 type responseWaiter struct {
@@ -220,7 +226,7 @@ func (c *Channel) handleChat(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 
-	req, err := decodeChatRequest(r.Body)
+	req, err := decodeChatRequest(r)
 	if err != nil {
 		stdhttp.Error(w, "invalid request: "+err.Error(), stdhttp.StatusBadRequest)
 		return
@@ -248,7 +254,11 @@ func (c *Channel) handleChat(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	}
 	defer c.completeWaiter(req.SessionID)
 
-	inbound := &channel.InboundMessage{SessionID: req.SessionID, Content: req.Message}
+	inbound := &channel.InboundMessage{
+		SessionID:   req.SessionID,
+		Content:     req.Message,
+		Attachments: req.Attachments,
+	}
 	select {
 	case c.msgs <- inbound:
 	case <-r.Context().Done():
@@ -271,23 +281,106 @@ func (c *Channel) handleChat(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	}
 }
 
-func decodeChatRequest(r io.Reader) (*chatRequest, error) {
-	decoder := json.NewDecoder(io.LimitReader(r, maxRequestBodySize))
+func decodeChatRequest(r *stdhttp.Request) (*parsedChat, error) {
+	ct := r.Header.Get(headerContentType)
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		return decodeMultipartChat(r)
+	}
+	return decodeJSONChat(r)
+}
+
+func decodeJSONChat(r *stdhttp.Request) (*parsedChat, error) {
+	decoder := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodySize))
 	decoder.DisallowUnknownFields()
 
-	var req chatRequest
-	if err := decoder.Decode(&req); err != nil {
+	var raw struct {
+		SessionID   string `json:"session_id"`
+		Message     string `json:"message"`
+		Attachments []struct {
+			Filename string `json:"filename"`
+			Data     string `json:"data"`
+			MIME     string `json:"mime_type"`
+		} `json:"attachments,omitempty"`
+	}
+	if err := decoder.Decode(&raw); err != nil {
 		return nil, err
 	}
-	req.SessionID = strings.TrimSpace(req.SessionID)
-	req.Message = strings.TrimSpace(req.Message)
-	if req.SessionID == "" {
+	raw.SessionID = strings.TrimSpace(raw.SessionID)
+	raw.Message = strings.TrimSpace(raw.Message)
+	if raw.SessionID == "" {
 		return nil, fmt.Errorf("session_id is required")
 	}
-	if req.Message == "" {
-		return nil, fmt.Errorf("message is required")
+	if raw.Message == "" && len(raw.Attachments) == 0 {
+		return nil, fmt.Errorf("message or attachments is required")
 	}
-	return &req, nil
+	out := &parsedChat{SessionID: raw.SessionID, Message: raw.Message}
+	for _, a := range raw.Attachments {
+		fn := strings.TrimSpace(a.Filename)
+		if fn == "" {
+			return nil, fmt.Errorf("attachment filename is required")
+		}
+		data, err := base64.StdEncoding.DecodeString(a.Data)
+		if err != nil {
+			return nil, fmt.Errorf("attachment %q: invalid base64: %w", fn, err)
+		}
+		txt, err := attachments.ExtractText(fn, a.MIME, data)
+		if err != nil {
+			return nil, fmt.Errorf("attachment %q: %w", fn, err)
+		}
+		out.Attachments = append(out.Attachments, channel.Attachment{
+			Filename: filepath.Base(fn),
+			MIME:     a.MIME,
+			Text:     txt,
+		})
+	}
+	return out, nil
+}
+
+func decodeMultipartChat(r *stdhttp.Request) (*parsedChat, error) {
+	if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
+		return nil, err
+	}
+	defer r.MultipartForm.RemoveAll()
+
+	sid := strings.TrimSpace(r.FormValue("session_id"))
+	msg := strings.TrimSpace(r.FormValue("message"))
+	if sid == "" {
+		return nil, fmt.Errorf("session_id is required")
+	}
+	fhs := r.MultipartForm.File["file"]
+	if msg == "" && len(fhs) == 0 {
+		return nil, fmt.Errorf("message or at least one file is required")
+	}
+	out := &parsedChat{SessionID: sid, Message: msg}
+	for _, fh := range fhs {
+		f, err := fh.Open()
+		if err != nil {
+			return nil, fmt.Errorf("file %q: %w", fh.Filename, err)
+		}
+		data, err := io.ReadAll(io.LimitReader(f, attachments.MaxDocumentBytes+1))
+		f.Close()
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > attachments.MaxDocumentBytes {
+			return nil, fmt.Errorf("file %q: too large", fh.Filename)
+		}
+		fn := fh.Filename
+		if fn == "" {
+			fn = "upload"
+		}
+		mime := fh.Header.Get(headerContentType)
+		txt, err := attachments.ExtractText(fn, mime, data)
+		if err != nil {
+			return nil, fmt.Errorf("file %q: %w", fn, err)
+		}
+		out.Attachments = append(out.Attachments, channel.Attachment{
+			Filename: filepath.Base(fn),
+			MIME:     mime,
+			Text:     txt,
+		})
+	}
+	return out, nil
 }
 
 func setSSEHeaders(w stdhttp.ResponseWriter) {

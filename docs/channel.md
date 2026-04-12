@@ -3,7 +3,7 @@
 **Package path:** `offdev/micro-agent-go/internal/channel`, `offdev/micro-agent-go/internal/channel/cli`,
 `offdev/micro-agent-go/internal/channel/telegram`, `offdev/micro-agent-go/internal/channel/cron`,
 `offdev/micro-agent-go/internal/channel/http`  
-**Last updated:** 2026-03-26
+**Last updated:** 2026-04-12
 
 ---
 
@@ -37,9 +37,16 @@ type Channel interface {
 ### InboundMessage / OutboundMessage
 
 ```go
+type Attachment struct {
+    Filename string // original basename when known
+    MIME     string // reported content type when known (may be empty)
+    Text     string // UTF-8 text extracted for the model
+}
+
 type InboundMessage struct {
-    SessionID string // identifies the conversation session
-    Content   string
+    SessionID   string
+    Content     string
+    Attachments []Attachment // optional; see “Document attachments” below
 }
 
 type OutboundMessage struct {
@@ -48,6 +55,27 @@ type OutboundMessage struct {
     ParseMode string // optional channel-specific formatting; Telegram ignores it and chooses parse_mode from content per message
 }
 ```
+
+**`UserTextForModel(m *InboundMessage)`** (same package) builds the single user string stored in session history and sent to the LLM: non-empty `Content` first, then each attachment as a block `### Attached file: <name> (<mime>)\n\n<text>`. Empty attachment bodies are omitted.
+
+---
+
+## Document attachments
+
+Channels may supply **document attachments** (text extracted from files such as `.txt`, `.pdf`, and common source/markup extensions). Extraction lives in `internal/attachments` (`ExtractText`): PDF via `github.com/ledongthuc/pdf`, declared text MIME types and extensions, plus a strict printable-UTF-8 heuristic for local paths. Raw input is capped at **10 MiB** per file (`attachments.MaxDocumentBytes`).
+
+The multi-channel loop in `internal/app` ignores an inbound turn only when **`UserTextForModel(msg)`** is empty, so a turn may be attachments-only.
+
+**CLI** — Queue paths with **`/attach <path>`** (quote paths that contain spaces). The next non-command line sends that text together with all successfully loaded pending attachments; failures are printed to **stderr** and skipped. Pending paths are cleared after that send.
+
+**Telegram** — Inbound **`message.document`** is resolved with **`getFile`**, downloaded from `https://api.telegram.org/file/bot<token>/…`, then passed through **`ExtractText`**. Optional **`caption`** (and **`text`**, if present) are merged into **`Content`**. This uses the same Bot API **document** object family as when sending with **`InputMediaDocument`**. If download or extraction fails, a normal user message with an error explanation is enqueued instead of dropping the update.
+
+**HTTP** — **`POST /api/chat`** accepts either JSON or **`multipart/form-data`**:
+
+- **JSON** (default for requests without file bodies): `session_id`, `message` (may be empty if `attachments` is non-empty), optional **`attachments`**: `[{ "filename", "data" (standard base64), "mime_type" }]`.
+- **Multipart**: fields **`session_id`**, **`message`** (optional if at least one file is present), and one or more file parts named **`file`**. Total upload size is bounded by the channel’s multipart limit (8 MiB).
+
+The embedded UI sends **multipart** when the user selects files; otherwise it sends JSON. Optional auth: header **`X-UA-Token`** when `HTTP_CHANNEL_TOKEN` is set; the page can store a token in **`localStorage.ua_http_token`**.
 
 ---
 
@@ -90,6 +118,8 @@ the thinking segment ends and before the main reply. Thinking is display-only an
 in session history. After a run completes, `internal/app` skips `Send` for the CLI channel because
 the reply was already streamed.
 
+**Attachments:** Use **`/attach <path>`** to queue files for the next message (see “Document attachments”).
+
 ---
 
 ## Telegram Channel (`internal/channel/telegram`)
@@ -126,6 +156,8 @@ the final assistant reply is always sent via `Send` after the run completes.
 
 **Buffer:** Inbound updates are buffered (capacity 64). When the buffer is full, updates are
 dropped rather than blocking the poll loop.
+
+**Documents:** User-sent **files** (`message.document`) are downloaded and converted to text attachments (see “Document attachments”). Plain text-only updates behave as before.
 
 **Close:** Cancels the polling goroutine context; all outstanding `Receive` calls unblock.
 
@@ -200,16 +232,31 @@ defer ch.Close()
 | Endpoint | Description |
 |---|---|
 | `GET /` | Embedded chat UI |
-| `POST /api/chat` | Accepts one chat turn (`session_id`, `message`) and streams SSE response |
+| `POST /api/chat` | Accepts one chat turn (JSON or multipart; see below) and streams SSE response |
 
-**`POST /api/chat` payload:**
+**`POST /api/chat` — JSON** (`Content-Type: application/json`, body limit 1 MiB):
+
+Either **`message`** or **`attachments`** (or both) must be non-empty.
 
 ```json
 {
   "session_id": "client-generated-uuid",
-  "message": "hello"
+  "message": "Summarize this.",
+  "attachments": [
+    {
+      "filename": "notes.txt",
+      "data": "<base64-encoded raw file bytes>",
+      "mime_type": "text/plain"
+    }
+  ]
 }
 ```
+
+**`POST /api/chat` — multipart** (`Content-Type: multipart/form-data`, memory limit 8 MiB):
+
+- **`session_id`** (required)
+- **`message`** (optional if at least one file is uploaded)
+- **`file`** — repeat the part name for multiple files
 
 **Streaming protocol (SSE):**
 

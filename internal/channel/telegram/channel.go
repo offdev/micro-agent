@@ -9,21 +9,23 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"offdev/micro-agent-go/internal/attachments"
 	"offdev/micro-agent-go/internal/channel"
 )
 
 const (
-	channelID   = "telegram"
-	inboundBuf   = 64
-	pollTimeout  = 30               // seconds; passed to Telegram's getUpdates timeout param
-	httpTimeout  = 35 * time.Second // must exceed pollTimeout to avoid premature cancellation
-	retryDelay   = 5 * time.Second
+	channelID      = "telegram"
+	inboundBuf     = 64
+	pollTimeout    = 30               // seconds; passed to Telegram's getUpdates timeout param
+	httpTimeout    = 35 * time.Second // must exceed pollTimeout to avoid premature cancellation
+	retryDelay     = 5 * time.Second
 	typingInterval = 4 * time.Second // max frequency for "typing" chat actions
 )
 
@@ -45,9 +47,18 @@ type update struct {
 	Message  *message `json:"message"`
 }
 
+// Inbound file-bearing messages use Message.document (same file object family as InputMediaDocument when sending).
+type tgDocument struct {
+	FileID   string `json:"file_id"`
+	FileName string `json:"file_name"`
+	MimeType string `json:"mime_type"`
+}
+
 type message struct {
-	Chat chat   `json:"chat"`
-	Text string `json:"text"`
+	Chat     chat        `json:"chat"`
+	Text     string      `json:"text"`
+	Caption  string      `json:"caption"`
+	Document *tgDocument `json:"document"`
 }
 
 type chat struct {
@@ -69,10 +80,11 @@ type getUpdatesResp struct {
 // It polls getUpdates in a background goroutine and delivers replies via the Bot API.
 // Safe for concurrent use.
 type Channel struct {
-	apiURL string
-	msgs   chan *channel.InboundMessage
-	client *http.Client
-	cancel context.CancelFunc
+	apiURL   string
+	msgs     chan *channel.InboundMessage
+	client   *http.Client
+	fileHTTP *http.Client // downloads (getFile); separate timeout from long-poll client
+	cancel   context.CancelFunc
 }
 
 // New creates a Telegram long-polling Channel and starts the polling goroutine.
@@ -84,10 +96,11 @@ func New(token string) (*Channel, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := &Channel{
-		apiURL: APIBase + token,
-		msgs:   make(chan *channel.InboundMessage, inboundBuf),
-		client: &http.Client{Timeout: httpTimeout},
-		cancel: cancel,
+		apiURL:   APIBase + token,
+		msgs:     make(chan *channel.InboundMessage, inboundBuf),
+		client:   &http.Client{Timeout: httpTimeout},
+		fileHTTP: &http.Client{Timeout: 3 * time.Minute},
+		cancel:   cancel,
 	}
 	go ch.poll(ctx)
 	return ch, nil
@@ -192,6 +205,67 @@ func (c *Channel) Close() error {
 	return nil
 }
 
+// fetchDocument resolves file_id via getFile and downloads bytes from Telegram's file server.
+func (c *Channel) fetchDocument(ctx context.Context, fileID string) ([]byte, error) {
+	getURL := c.apiURL + "/getFile?file_id=" + url.QueryEscape(fileID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, getURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("telegram: getFile request: %w", err)
+	}
+	resp, err := c.fileHTTP.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("telegram: getFile: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("telegram: getFile HTTP %d: %s", resp.StatusCode, string(bytes.TrimSpace(body)))
+	}
+	var gf struct {
+		OK          bool   `json:"ok"`
+		Description string `json:"description"`
+		Result      struct {
+			FilePath string `json:"file_path"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(body, &gf); err != nil {
+		return nil, fmt.Errorf("telegram: getFile decode: %w", err)
+	}
+	if !gf.OK {
+		if gf.Description != "" {
+			return nil, fmt.Errorf("%s", gf.Description)
+		}
+		return nil, fmt.Errorf("getFile not ok")
+	}
+	path := gf.Result.FilePath
+	if path == "" {
+		return nil, fmt.Errorf("getFile: empty file_path")
+	}
+	token := strings.TrimPrefix(c.apiURL, APIBase)
+	segs := strings.Split(path, "/")
+	for i := range segs {
+		segs[i] = url.PathEscape(segs[i])
+	}
+	fileURL := "https://api.telegram.org/file/bot" + token + "/" + strings.Join(segs, "/")
+	req2, err := http.NewRequestWithContext(ctx, http.MethodGet, fileURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp2, err := c.fileHTTP.Do(req2)
+	if err != nil {
+		return nil, fmt.Errorf("telegram: download file: %w", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK {
+		slurp, _ := io.ReadAll(resp2.Body)
+		return nil, fmt.Errorf("telegram: file HTTP %d: %s", resp2.StatusCode, string(bytes.TrimSpace(slurp)))
+	}
+	return io.ReadAll(resp2.Body)
+}
+
 // poll runs the getUpdates long-polling loop until ctx is cancelled.
 // On transient errors it waits retryDelay before retrying.
 func (c *Channel) poll(ctx context.Context) {
@@ -215,14 +289,59 @@ func (c *Channel) poll(ctx context.Context) {
 			if upd.UpdateID >= offset {
 				offset = upd.UpdateID + 1
 			}
-			if upd.Message == nil || strings.TrimSpace(upd.Message.Text) == "" {
+			if upd.Message == nil {
+				continue
+			}
+			var contentParts []string
+			if t := strings.TrimSpace(upd.Message.Text); t != "" {
+				contentParts = append(contentParts, t)
+			}
+			if capt := strings.TrimSpace(upd.Message.Caption); capt != "" {
+				contentParts = append(contentParts, capt)
+			}
+			content := strings.TrimSpace(strings.Join(contentParts, "\n"))
+
+			var atts []channel.Attachment
+			if doc := upd.Message.Document; doc != nil {
+				data, err := c.fetchDocument(ctx, doc.FileID)
+				if err != nil {
+					select {
+					case c.msgs <- &channel.InboundMessage{
+						SessionID: strconv.FormatInt(upd.Message.Chat.ID, 10),
+						Content:   "Could not download the attached document: " + err.Error(),
+					}:
+					default:
+					}
+					continue
+				}
+				fname := doc.FileName
+				if fname == "" {
+					fname = "document"
+				}
+				extracted, err := attachments.ExtractText(fname, doc.MimeType, data)
+				if err != nil {
+					select {
+					case c.msgs <- &channel.InboundMessage{
+						SessionID: strconv.FormatInt(upd.Message.Chat.ID, 10),
+						Content:   fmt.Sprintf("Could not read attached document %q: %v", fname, err),
+					}:
+					default:
+					}
+					continue
+				}
+				atts = append(atts, channel.Attachment{Filename: fname, MIME: doc.MimeType, Text: extracted})
+			}
+
+			in := &channel.InboundMessage{
+				SessionID:   strconv.FormatInt(upd.Message.Chat.ID, 10),
+				Content:     content,
+				Attachments: atts,
+			}
+			if channel.UserTextForModel(in) == "" {
 				continue
 			}
 			select {
-			case c.msgs <- &channel.InboundMessage{
-				SessionID: strconv.FormatInt(upd.Message.Chat.ID, 10),
-				Content:   upd.Message.Text,
-			}:
+			case c.msgs <- in:
 			default:
 				// Buffer full: drop update rather than blocking the poll loop.
 			}
@@ -281,7 +400,7 @@ var (
 	// Link: [label](url) — requires both brackets and parens.
 	mdLink = regexp.MustCompile(`\[[^\]]+\]\([^)]+\)`)
 	// Used by markdownToHTML (compiled once).
-	mdReplaceBold   = regexp.MustCompile(`\*\*([\s\S]+?)\*\*`)
+	mdReplaceBold    = regexp.MustCompile(`\*\*([\s\S]+?)\*\*`)
 	mdReplaceHeading = regexp.MustCompile(`(^|\n)(#{1,6})\s+([^\n]*)`)
 )
 

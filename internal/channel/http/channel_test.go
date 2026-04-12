@@ -2,12 +2,15 @@ package http
 
 import (
 	"bytes"
+	"encoding/base64"
+	"mime/multipart"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
-func TestDecodeChatRequest(t *testing.T) {
+func TestDecodeChatRequest_JSON(t *testing.T) {
 	tests := []struct {
 		name    string
 		body    string
@@ -24,7 +27,7 @@ func TestDecodeChatRequest(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "missing message",
+			name:    "missing message and attachments",
 			body:    `{"session_id":"abc","message":"  "}`,
 			wantErr: true,
 		},
@@ -36,11 +39,56 @@ func TestDecodeChatRequest(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := decodeChatRequest(strings.NewReader(tt.body))
+			req := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(tt.body))
+			req.Header.Set(headerContentType, contentTypeJSON)
+			_, err := decodeChatRequest(req)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("decodeChatRequest() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestDecodeChatRequest_JSON_attachmentOnly(t *testing.T) {
+	b64 := base64.StdEncoding.EncodeToString([]byte("hello doc"))
+	body := `{"session_id":"abc","message":"","attachments":[{"filename":"n.txt","data":"` + b64 + `"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(body))
+	req.Header.Set(headerContentType, contentTypeJSON)
+	got, err := decodeChatRequest(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Message != "" {
+		t.Fatalf("message = %q", got.Message)
+	}
+	if len(got.Attachments) != 1 || got.Attachments[0].Text != "hello doc" {
+		t.Fatalf("attachments = %+v", got.Attachments)
+	}
+}
+
+func TestDecodeChatRequest_multipart(t *testing.T) {
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	_ = w.WriteField("session_id", "sid1")
+	_ = w.WriteField("message", "hi")
+	fw, err := w.CreateFormFile("file", "doc.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fw.Write([]byte("file body"))
+	_ = w.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/chat", &buf)
+	req.Header.Set(headerContentType, w.FormDataContentType())
+	got, err := decodeChatRequest(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SessionID != "sid1" || got.Message != "hi" {
+		t.Fatalf("got %+v", got)
+	}
+	if len(got.Attachments) != 1 || got.Attachments[0].Text != "file body" {
+		t.Fatalf("attachments = %+v", got.Attachments)
 	}
 }
 

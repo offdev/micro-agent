@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/chzyer/readline"
 
+	"offdev/micro-agent-go/internal/attachments"
 	"offdev/micro-agent-go/internal/channel"
 )
 
@@ -27,10 +30,11 @@ const (
 // Receive blocks until the previous Send or Stream completes before drawing the
 // prompt, so the prompt only appears after the agent response is fully on screen.
 type Channel struct {
-	rl          *readline.Instance
-	cancelStdin *readline.CancelableStdin // held so Close can unblock Terminal.ioloop
-	respDone    chan struct{}             // capacity-1 semaphore; released by Send/Stream after output
-	closeOnce   sync.Once
+	rl           *readline.Instance
+	cancelStdin  *readline.CancelableStdin // held so Close can unblock Terminal.ioloop
+	respDone     chan struct{}             // capacity-1 semaphore; released by Send/Stream after output
+	closeOnce    sync.Once
+	pendingPaths []string // paths from /attach, consumed on next non-command line
 }
 
 // New creates a Channel with the given prompt string (e.g. "ua> ").
@@ -99,8 +103,59 @@ func (c *Channel) Receive(ctx context.Context) (*channel.InboundMessage, error) 
 		if line == "" {
 			continue
 		}
-		return &channel.InboundMessage{SessionID: sessionID, Content: line}, nil
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case trimmed == "/attach":
+			fmt.Fprintln(os.Stderr, "usage: /attach <path>")
+			continue
+		case strings.HasPrefix(trimmed, "/attach "):
+			rest := strings.TrimSpace(trimmed[len("/attach "):])
+			if rest == "" {
+				fmt.Fprintln(os.Stderr, "usage: /attach <path>")
+				continue
+			}
+			path := unquotePath(rest)
+			c.pendingPaths = append(c.pendingPaths, path)
+			fmt.Fprintf(os.Stderr, "attached %s (%d pending)\n", path, len(c.pendingPaths))
+			continue
+		default:
+		}
+
+		content := trimmed
+		var atts []channel.Attachment
+		paths := c.pendingPaths
+		c.pendingPaths = nil
+		for _, p := range paths {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "%s: %v\n", p, err)
+				continue
+			}
+			name := filepath.Base(p)
+			txt, err := attachments.ExtractText(name, "", data)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "%s: %v\n", p, err)
+				continue
+			}
+			atts = append(atts, channel.Attachment{Filename: name, Text: txt})
+		}
+		if channel.UserTextForModel(&channel.InboundMessage{Content: content, Attachments: atts}) == "" {
+			continue
+		}
+		return &channel.InboundMessage{SessionID: sessionID, Content: content, Attachments: atts}, nil
 	}
+}
+
+func unquotePath(s string) string {
+	if len(s) >= 2 {
+		if s[0] == '"' && s[len(s)-1] == '"' {
+			return s[1 : len(s)-1]
+		}
+		if s[0] == '\'' && s[len(s)-1] == '\'' {
+			return s[1 : len(s)-1]
+		}
+	}
+	return s
 }
 
 // Send writes the message content in light grey followed by a newline to stdout,

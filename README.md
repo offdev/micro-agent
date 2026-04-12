@@ -10,7 +10,7 @@ A small Go agent that talks to a local [llama.cpp](https://github.com/ggerganov/
 - **Supervisor + sub-agents** — Main agent can delegate via `spawn_agent` to a pool of specialised agents loaded from `~/.micro-agent/agents`, with LLM-based routing.
 - **Tools** — Filesystem (`list_dir`, `read_file`, `write_file`, `append_file`, `edit_file`), optional `shell_exec`, long-term memory tools (`memory_save`, `memory_search`, `memory_delete`) when a store is available, HTTP `web_fetch`, and Browserless-backed `browser_search` / `browser_content` when `BROWSERLESS_URL` is set. `telegram_send` is registered when `TELEGRAM_BOT_TOKEN` is set.
 - **Long-term memory** — Vector store backed by **Milvus** (embeddings from the same llama-server). If embeddings are disabled (`memory.embed` / `MEMORY_EMBED`) or Milvus is unreachable, the agent still runs with **session memory only** (in-process session store).
-- **Channels** — Interactive readline CLI (with streamed thinking/reply styling), Telegram long polling, HTTP channel with embedded browser chat UI (SSE streaming), and optional cron channel that injects periodic ticks from a heartbeat file (uses SQLite for tick state).
+- **Channels** — Interactive readline CLI (with streamed thinking/reply styling and **`/attach <path>`** to queue document files for the next message), Telegram long polling (user **document** messages are downloaded and turned into text attachments), HTTP channel with embedded browser chat UI (JSON or **multipart** uploads, SSE streaming), and optional cron channel that injects periodic ticks from a heartbeat file (uses SQLite for tick state).
 - **Session handling** — Per-channel session keys, optional conversation tree on the CLI for branching sessions.
 - **Context control** — Configurable message limits and compaction (`truncate` or `summarize` against a token threshold).
 - **Logging** — `-v` / `-vv` / `-vvv` verbosity; optional log file; daemon mode can log to stderr and file together.
@@ -80,6 +80,12 @@ From the repository root after `go build`:
 - Long lines and long tokens wrap cleanly; horizontal scrolling is disabled.
 - Input controls: `Enter` sends the message, `Shift+Enter` inserts a newline.
 - Response whitespace is preserved (including leading spaces in streamed deltas).
+- **Attachments** — “Attach documents” sends **multipart** `POST /api/chat` with `session_id`, `message`, and repeated `file` parts (plain text, PDF, and other text-like types supported server-side; see `docs/channel.md`). With no files selected, the UI uses JSON as before.
+- If the HTTP channel is protected with `HTTP_CHANNEL_TOKEN`, set **`localStorage.ua_http_token`** in the browser devtools (or equivalent) so requests include **`X-UA-Token`**.
+
+### CLI attachments
+
+- Run **`/attach /path/to/file`** (quote paths with spaces) one or more times, then send your message on the next line. Pending paths are applied to that line only. Errors for a given file go to **stderr**.
 
 Safer exploration (read-only style: no writes/edits/shell, no browser/fetch, no sub-agents):
 
