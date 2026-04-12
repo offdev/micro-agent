@@ -10,7 +10,7 @@ A small Go agent that talks to a local [llama.cpp](https://github.com/ggerganov/
 - **Supervisor + sub-agents** — Main agent can delegate via `spawn_agent` to a pool of specialised agents loaded from `~/.micro-agent/agents`, with LLM-based routing.
 - **Tools** — Filesystem (`list_dir`, `read_file`, `write_file`, `append_file`, `edit_file`), optional `shell_exec`, long-term memory tools (`memory_save`, `memory_search`, `memory_delete`) when a store is available, HTTP `web_fetch`, and Browserless-backed `browser_search` / `browser_content` when `BROWSERLESS_URL` is set. `telegram_send` is registered when `TELEGRAM_BOT_TOKEN` is set.
 - **Long-term memory** — Vector store backed by **Milvus** (embeddings from the same llama-server). If embeddings are disabled (`memory.embed` / `MEMORY_EMBED`) or Milvus is unreachable, the agent still runs with **session memory only** (in-process session store).
-- **Channels** — Interactive readline CLI (with streamed thinking/reply styling), Telegram long polling when configured, optional cron channel that injects periodic ticks from a heartbeat file (uses SQLite for tick state).
+- **Channels** — Interactive readline CLI (with streamed thinking/reply styling), Telegram long polling, HTTP channel with embedded browser chat UI (SSE streaming), and optional cron channel that injects periodic ticks from a heartbeat file (uses SQLite for tick state).
 - **Session handling** — Per-channel session keys, optional conversation tree on the CLI for branching sessions.
 - **Context control** — Configurable message limits and compaction (`truncate` or `summarize` against a token threshold).
 - **Logging** — `-v` / `-vv` / `-vvv` verbosity; optional log file; daemon mode can log to stderr and file together.
@@ -54,6 +54,9 @@ Important environment variables (see also comments in [`cmd/ua/main.go`](cmd/ua/
 | `MEMORY_EMBED` | `false` to skip embeddings / long-term memory store |
 | `MILVUS_ADDR` | Milvus gRPC address (e.g. `localhost:19530`) |
 | `TELEGRAM_BOT_TOKEN` | Enables Telegram channel + tool |
+| `HTTP_CHANNEL_ENABLED` | Enables HTTP channel + embedded chat UI |
+| `HTTP_CHANNEL_LISTEN` | HTTP listen address (default `127.0.0.1:8765`) |
+| `HTTP_CHANNEL_TOKEN` | Optional shared secret (`X-UA-Token`) for `/api/chat` |
 | `BROWSERLESS_URL` | Browserless HTTP URL for browser tools |
 | `CRON_ENABLED` | Enables heartbeat channel (often with `--daemon`) |
 
@@ -69,6 +72,14 @@ From the repository root after `go build`:
 
 - With a TTY, you get the **CLI** by default. Use `--daemon` for headless mode (requires another channel such as Telegram or cron, or the process will exit with “no channels configured”).
 - Use `--interactive` to force the CLI when stdin is not a TTY.
+- For browser chat, set `HTTP_CHANNEL_ENABLED=true` and open `http://127.0.0.1:8765` (or your configured listen address).
+
+### HTTP chat UI behavior
+
+- Streaming output uses SSE events (`thinking`, `delta`, `error`, `done`) in arrival order.
+- Long lines and long tokens wrap cleanly; horizontal scrolling is disabled.
+- Input controls: `Enter` sends the message, `Shift+Enter` inserts a newline.
+- Response whitespace is preserved (including leading spaces in streamed deltas).
 
 Safer exploration (read-only style: no writes/edits/shell, no browser/fetch, no sub-agents):
 
