@@ -1,7 +1,8 @@
 # channel — Channel Interface, Implementations, and Session Routing
 
 **Package path:** `offdev/micro-agent-go/internal/channel`, `offdev/micro-agent-go/internal/channel/cli`,
-`offdev/micro-agent-go/internal/channel/telegram`, `offdev/micro-agent-go/internal/channel/cron`  
+`offdev/micro-agent-go/internal/channel/telegram`, `offdev/micro-agent-go/internal/channel/cron`,
+`offdev/micro-agent-go/internal/channel/http`  
 **Last updated:** 2026-03-26
 
 ---
@@ -9,7 +10,7 @@
 ## Overview
 
 A `Channel` is any input/output surface that can exchange messages with the agent runtime.
-Adding a new channel (Slack, Discord, gRPC) requires only implementing the `Channel` interface.
+Adding a new channel (Slack, Discord, gRPC, HTTP) requires only implementing the `Channel` interface.
 
 All channels fan messages into a shared goroutine pool in `internal/app`. The `SessionRouter` prevents
 cross-channel session collisions by prefixing session keys with the channel ID.
@@ -184,13 +185,56 @@ content is used as the tick message. Otherwise a built-in fallback prompt is use
 
 ---
 
+## HTTP Channel + Embedded UI (`internal/channel/http`)
+
+An HTTP channel that serves an embedded chat page and accepts chat turns via `POST /api/chat`.
+Session IDs are client-provided (browser stores a UUID in localStorage).
+
+```go
+ch, err := httpchannel.New("127.0.0.1:8765", "")
+defer ch.Close()
+```
+
+**Endpoints:**
+
+| Endpoint | Description |
+|---|---|
+| `GET /` | Embedded chat UI |
+| `POST /api/chat` | Accepts one chat turn (`session_id`, `message`) and streams SSE response |
+
+**`POST /api/chat` payload:**
+
+```json
+{
+  "session_id": "client-generated-uuid",
+  "message": "hello"
+}
+```
+
+**Streaming protocol (SSE):**
+
+- `event: thinking` + `data: ...` for reasoning chunks
+- `event: delta` + `data: ...` for assistant reply chunks
+- `event: error` + `data: ...` on turn failures/timeouts
+- `event: done` when the turn is complete
+
+**Session routing:** `internal/app` sets `context.WithValue(ctx, httpchannel.SessionIDKey, msg.SessionID)` so `StreamChunks` and `Send` can write to the correct in-flight request.
+
+**Single-flight per session:** `POST /api/chat` uses a per-session mutex; only one in-flight turn is allowed for the same `session_id`.
+
+**Final `Send` behavior:** Like CLI, HTTP visible output is streamed via `StreamChunks`; the final assistant blob is not sent again via `Send` to avoid duplicate text. `Send` is still used to finalize turns and emit `event: error` when needed.
+
+**Security:** By default it should bind to loopback (`127.0.0.1`). If `HTTP_CHANNEL_TOKEN` is set, requests must include matching `X-UA-Token`.
+
+---
+
 ## Runtime Modes
 
 Mode is determined in `cmd/ua` (`parseMode`) and passed to `internal/app.Run`. Interactive vs daemon controls whether the CLI channel is started and where log output goes.
 
 ### Interactive (default when stdin is a TTY, or `--interactive`)
 
-Starts the CLI channel plus any configured background channels (Telegram, cron). All channels
+Starts the CLI channel plus any configured background channels (Telegram, cron, HTTP). All channels
 fan messages into the shared goroutine pool.
 
 ### Daemon (`--daemon`, or when stdin is not a TTY)

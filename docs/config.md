@@ -18,7 +18,7 @@ Configuration is loaded from a JSON file and environment variables. **Environmen
 | `default` | Provider, model, base_url, max_tokens, max_messages, workdir, log_file, compaction, shell_exec, top_p, top_k, min_p, presence_penalty, repetition_penalty |
 | `llamacpp` | host, port — used to build base URL when `default.base_url` is absent |
 | `memory` | path (`MEMORY_DB`, cron SQLite), embed, milvus_addr, milvus_username, milvus_password, milvus_db, milvus_collection — see below |
-| `channels` | telegram (token, chat_id), cron (enabled, interval, heartbeat_file) |
+| `channels` | telegram (token, chat_id), cron (enabled, interval, heartbeat_file), http (enabled, listen, token) |
 | `tools` | browserless_url |
 
 **Long-term memory:** Implemented with Milvus. The `memory.path` value is the SQLite database path used **only** by the cron channel for tick persistence (`MEMORY_DB`). Milvus connection settings come from `memory.milvus_*` and env vars (`MILVUS_ADDR`, etc.). The `memory.backend` JSON field is not read by `config.Load()`; it may appear in examples for documentation only.
@@ -51,7 +51,8 @@ See `examples/config.json` for a full valid example. Minimal:
   },
   "channels": {
     "telegram": { "token": "", "chat_id": 0 },
-    "cron": { "enabled": false, "interval": "1m", "heartbeat_file": "HEARTBEAT.md" }
+    "cron": { "enabled": false, "interval": "1m", "heartbeat_file": "HEARTBEAT.md" },
+    "http": { "enabled": false, "listen": "127.0.0.1:8765", "token": "" }
   },
   "tools": { "browserless_url": "http://localhost:3000" }
 }
@@ -93,6 +94,9 @@ Env always overrides the config file. Common variables:
 | `CRON_ENABLED` | Enable cron/heartbeat channel | `false` |
 | `HEARTBEAT_FILE` | Heartbeat content file path | `HEARTBEAT.md` |
 | `CRON_INTERVAL` | Cron tick interval (e.g. `1m`) | `1m` |
+| `HTTP_CHANNEL_ENABLED` | Enable HTTP channel | `false` |
+| `HTTP_CHANNEL_LISTEN` | HTTP listen address | `127.0.0.1:8765` |
+| `HTTP_CHANNEL_TOKEN` | Optional shared secret for `/api/chat` (`X-UA-Token`) | — |
 
 ---
 
@@ -115,7 +119,7 @@ Parsed from `os.Args` (not the JSON file):
 
 ## Resolved Config struct
 
-`config.Load()` returns a single `Config` struct used by `internal/app` and `cmd/ua`. All paths are expanded; durations are parsed. No consumer code needs to know about the nested file shape. Milvus fields (`MilvusAddr`, `MilvusUsername`, `MilvusPassword`, `MilvusDBName`, `MilvusCollection`) are resolved from the `memory` section and corresponding env vars.
+`config.Load()` returns a single `Config` struct used by `internal/app` and `cmd/ua`. All paths are expanded; durations are parsed. No consumer code needs to know about the nested file shape. Milvus fields (`MilvusAddr`, `MilvusUsername`, `MilvusPassword`, `MilvusDBName`, `MilvusCollection`) are resolved from the `memory` section and corresponding env vars. HTTP channel fields (`HTTPChannelEnabled`, `HTTPListen`, `HTTPToken`) are resolved from `channels.http` and `HTTP_CHANNEL_*` env vars.
 
 ---
 

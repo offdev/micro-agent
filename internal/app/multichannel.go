@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"offdev/micro-agent-go/internal/channel"
+	httpchannel "offdev/micro-agent-go/internal/channel/http"
 	"offdev/micro-agent-go/internal/channel/telegram"
 	"offdev/micro-agent-go/internal/config"
 	"offdev/micro-agent-go/internal/core"
@@ -17,6 +18,7 @@ import (
 
 const (
 	channelIDCLI      = "cli"
+	channelIDHTTP     = "http"
 	channelIDTelegram = "telegram"
 	workerPoolSize    = 8
 )
@@ -51,7 +53,7 @@ func runMultiChannel(
 			cliID := ch.ID()
 			go runReceiver(ctx, cancel, ch, router, inbound, &wg, receiverOpts{
 				getSessionKey: func(*channel.InboundMessage) string { return cliID },
-				onRecvErr:    cancel,
+				onRecvErr:     cancel,
 			})
 		} else {
 			go runReceiver(ctx, cancel, ch, router, inbound, &wg, receiverOpts{
@@ -135,6 +137,8 @@ func processMessage(
 	var streamConsumer core.StreamConsumer
 	if env.ch.ID() == channelIDTelegram {
 		ctx = context.WithValue(ctx, telegram.SessionIDKey, env.msg.SessionID)
+	} else if env.ch.ID() == channelIDHTTP {
+		ctx = context.WithValue(ctx, httpchannel.SessionIDKey, env.msg.SessionID)
 	}
 	// Large buffer avoids deadlock: runStreamingTurn may enqueue many deltas before
 	// StreamChunks drains; if StreamChunks blocks on stdout (Print/Sync), a small buffer
@@ -175,7 +179,13 @@ func processMessage(
 
 	sessions.Put(env.sessionKey, result)
 
-	// On CLI the reply was already displayed via StreamChunks; skip Send. Other channels need Send.
+	// On HTTP, streamed output is already visible, but Send must still finalize the request.
+	if env.ch.ID() == channelIDHTTP {
+		_ = env.ch.Send(ctx, outboundMsg(env, ""))
+		return
+	}
+
+	// On CLI the reply was already displayed via StreamChunks; skip Send.
 	if env.ch.ID() != channelIDCLI {
 		if content := core.LastMessageContent(result.Messages, core.RoleAssistant); content != "" {
 			_ = env.ch.Send(ctx, outboundMsg(env, content))

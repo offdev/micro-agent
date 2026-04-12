@@ -7,6 +7,7 @@ import (
 	"offdev/micro-agent-go/internal/channel"
 	"offdev/micro-agent-go/internal/channel/cli"
 	"offdev/micro-agent-go/internal/channel/cron"
+	httpchannel "offdev/micro-agent-go/internal/channel/http"
 	"offdev/micro-agent-go/internal/channel/telegram"
 	"offdev/micro-agent-go/internal/config"
 )
@@ -41,8 +42,16 @@ func buildChannels(cfg config.Config, useCLI bool) ([]channel.Channel, error) {
 		channels = append(channels, cronCh)
 	}
 
+	if cfg.HTTPChannelEnabled {
+		httpCh, err := httpchannel.New(cfg.HTTPListen, cfg.HTTPToken)
+		if err != nil {
+			return nil, fmt.Errorf("http channel: %w", err)
+		}
+		channels = append(channels, httpCh)
+	}
+
 	if len(channels) == 0 {
-		return nil, fmt.Errorf("no channels configured; use --interactive or set CRON_ENABLED=true")
+		return nil, fmt.Errorf("no channels configured; use --interactive or enable cron/http/telegram channels")
 	}
 
 	return channels, nil

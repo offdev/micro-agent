@@ -32,6 +32,9 @@
 //	CRON_ENABLED           enable cron/heartbeat channel      (default: false)
 //	HEARTBEAT_FILE         heartbeat content file path        (default: HEARTBEAT.md in cwd)
 //	CRON_INTERVAL          cron tick interval (e.g. "1m")     (default: 1m)
+//	HTTP_CHANNEL_ENABLED   enable HTTP chat channel           (default: false)
+//	HTTP_CHANNEL_LISTEN    HTTP listen address                (default: 127.0.0.1:8765)
+//	HTTP_CHANNEL_TOKEN     optional shared secret for /api/chat (X-UA-Token header)
 //
 // Tool restriction flags (apply to supervisor and any sub-agents):
 //

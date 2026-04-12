@@ -42,15 +42,18 @@ type Config struct {
 	CronEnabled         bool
 	HeartbeatFile       string
 	CronInterval        time.Duration
+	HTTPChannelEnabled  bool
+	HTTPListen          string
+	HTTPToken           string
 }
 
 // fileConfig holds the nested JSON config file structure.
 type fileConfig struct {
-	Default   *defaultSection   `json:"default"`
-	LlamaCpp  *llamacppSection  `json:"llamacpp"`
-	Memory    *memorySection    `json:"memory"`
-	Channels  *channelsSection  `json:"channels"`
-	Tools     *toolsSection     `json:"tools"`
+	Default  *defaultSection  `json:"default"`
+	LlamaCpp *llamacppSection `json:"llamacpp"`
+	Memory   *memorySection   `json:"memory"`
+	Channels *channelsSection `json:"channels"`
+	Tools    *toolsSection    `json:"tools"`
 }
 
 type defaultSection struct {
@@ -90,6 +93,7 @@ type memorySection struct {
 type channelsSection struct {
 	Telegram *telegramSection `json:"telegram"`
 	Cron     *cronSection     `json:"cron"`
+	HTTP     *httpSection     `json:"http"`
 }
 
 type telegramSection struct {
@@ -101,6 +105,12 @@ type cronSection struct {
 	Enabled       *bool  `json:"enabled"`
 	Interval      string `json:"interval"`
 	HeartbeatFile string `json:"heartbeat_file"`
+}
+
+type httpSection struct {
+	Enabled *bool  `json:"enabled"`
+	Listen  string `json:"listen"`
+	Token   string `json:"token"`
 }
 
 type toolsSection struct {
@@ -204,14 +214,25 @@ func resolve(fc fileConfig) Config {
 	cronEnabled := false
 	heartbeatFile := "HEARTBEAT.md"
 	cronInterval := "1m"
+	httpEnabled := false
+	httpListen := "127.0.0.1:8765"
+	httpToken := ""
 	if fc.Channels != nil && fc.Channels.Cron != nil {
 		cronEnabled = boolPtrOr(fc.Channels.Cron.Enabled, false)
 		heartbeatFile = strOr(fc.Channels.Cron.HeartbeatFile, heartbeatFile)
 		cronInterval = strOr(fc.Channels.Cron.Interval, cronInterval)
 	}
+	if fc.Channels != nil && fc.Channels.HTTP != nil {
+		httpEnabled = boolPtrOr(fc.Channels.HTTP.Enabled, false)
+		httpListen = strOr(fc.Channels.HTTP.Listen, httpListen)
+		httpToken = fc.Channels.HTTP.Token
+	}
 	cronEnabled = envBool("CRON_ENABLED", cronEnabled)
 	heartbeatFile = envOr("HEARTBEAT_FILE", heartbeatFile)
 	cronIntervalParsed := parseDuration(envOr("CRON_INTERVAL", cronInterval), time.Minute)
+	httpEnabled = envBool("HTTP_CHANNEL_ENABLED", httpEnabled)
+	httpListen = envOr("HTTP_CHANNEL_LISTEN", httpListen)
+	httpToken = envOr("HTTP_CHANNEL_TOKEN", httpToken)
 
 	return Config{
 		LlamaURL:            baseURL,
@@ -241,6 +262,9 @@ func resolve(fc fileConfig) Config {
 		CronEnabled:         cronEnabled,
 		HeartbeatFile:       heartbeatFile,
 		CronInterval:        cronIntervalParsed,
+		HTTPChannelEnabled:  httpEnabled,
+		HTTPListen:          httpListen,
+		HTTPToken:           httpToken,
 	}
 }
 

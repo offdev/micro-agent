@@ -34,6 +34,11 @@
       "enabled": false,
       "interval": "1m",
       "heartbeat_file": "HEARTBEAT.md"
+    },
+    "http": {
+      "enabled": false,
+      "listen": "127.0.0.1:8765",
+      "token": ""
     }
   },
   "tools": {
