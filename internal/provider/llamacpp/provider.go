@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -99,6 +100,16 @@ func (c *oaiContent) String() string {
 	return c.text
 }
 
+// oaiReqMessage is the outbound chat message shape. Content is JSON-encoded as either
+// a string or a multimodal part array (OpenAI-style text + image_url).
+type oaiReqMessage struct {
+	Role       string          `json:"role"`
+	Content    json.RawMessage `json:"content,omitempty"`
+	ToolCalls  []oaiToolCall   `json:"tool_calls,omitempty"`
+	ToolCallID string          `json:"tool_call_id,omitempty"`
+	Name       string          `json:"name,omitempty"`
+}
+
 type oaiMessage struct {
 	Role             string        `json:"role"`
 	Content          *oaiContent   `json:"content"`
@@ -130,18 +141,18 @@ type oaiTool struct {
 }
 
 type chatRequest struct {
-	Model              string         `json:"model"`
-	Messages           []oaiMessage   `json:"messages"`
-	Tools              []oaiTool      `json:"tools,omitempty"`
-	MaxTokens          int            `json:"max_tokens,omitempty"`
-	Temperature        float32        `json:"temperature,omitempty"`
-	TopP               *float32       `json:"top_p,omitempty"`
-	TopK               *int           `json:"top_k,omitempty"`
-	MinP               *float32       `json:"min_p,omitempty"`
-	PresencePenalty    *float32       `json:"presence_penalty,omitempty"`
-	RepetitionPenalty  *float32       `json:"repetition_penalty,omitempty"`
-	Stream             bool           `json:"stream"`
-	ChatTemplateKwargs map[string]any `json:"chat_template_kwargs,omitempty"`
+	Model              string          `json:"model"`
+	Messages           []oaiReqMessage `json:"messages"`
+	Tools              []oaiTool       `json:"tools,omitempty"`
+	MaxTokens          int             `json:"max_tokens,omitempty"`
+	Temperature        float32         `json:"temperature,omitempty"`
+	TopP               *float32        `json:"top_p,omitempty"`
+	TopK               *int            `json:"top_k,omitempty"`
+	MinP               *float32        `json:"min_p,omitempty"`
+	PresencePenalty    *float32        `json:"presence_penalty,omitempty"`
+	RepetitionPenalty  *float32        `json:"repetition_penalty,omitempty"`
+	Stream             bool            `json:"stream"`
+	ChatTemplateKwargs map[string]any  `json:"chat_template_kwargs,omitempty"`
 }
 
 type chatResponse struct {
@@ -159,7 +170,11 @@ type chatResponse struct {
 
 // Complete sends a synchronous chat completion request and returns the full response.
 func (p *Provider) Complete(ctx context.Context, req *core.CompletionRequest) (*core.Response, error) {
-	body, err := json.Marshal(p.buildChatRequest(req, false))
+	cr, err := p.buildChatRequest(req, false)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(cr)
 	if err != nil {
 		return nil, fmt.Errorf("llamacpp: marshal: %w", err)
 	}
@@ -202,7 +217,11 @@ func (p *Provider) Complete(ctx context.Context, req *core.CompletionRequest) (*
 // The channel is closed after the final Done delta or on context cancellation.
 // The caller must drain the channel to avoid goroutine leaks.
 func (p *Provider) Stream(ctx context.Context, req *core.CompletionRequest) (<-chan core.Delta, error) {
-	body, err := json.Marshal(p.buildChatRequest(req, true))
+	cr, err := p.buildChatRequest(req, true)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(cr)
 	if err != nil {
 		return nil, fmt.Errorf("llamacpp: marshal: %w", err)
 	}
@@ -408,10 +427,14 @@ func (p *Provider) Embed(ctx context.Context, text string) ([]float32, error) {
 
 // ---- helpers -----------------------------------------------------------------
 
-func (p *Provider) buildChatRequest(req *core.CompletionRequest, stream bool) chatRequest {
-	msgs := make([]oaiMessage, len(req.Messages))
+func (p *Provider) buildChatRequest(req *core.CompletionRequest, stream bool) (chatRequest, error) {
+	msgs := make([]oaiReqMessage, len(req.Messages))
 	for i, m := range req.Messages {
-		msgs[i] = coreMessageToOAI(m)
+		om, err := coreMessageToOAIRequest(m)
+		if err != nil {
+			return chatRequest{}, err
+		}
+		msgs[i] = om
 	}
 
 	var tools []oaiTool
@@ -453,19 +476,35 @@ func (p *Provider) buildChatRequest(req *core.CompletionRequest, stream bool) ch
 	if req.ThinkingEnabled != nil {
 		cr.ChatTemplateKwargs = map[string]any{"enable_thinking": *req.ThinkingEnabled}
 	}
-	return cr
+	return cr, nil
 }
 
-func coreMessageToOAI(m core.Message) oaiMessage {
-	msg := oaiMessage{
+func buildVisionContentParts(text string, images []core.MessageImage) []map[string]any {
+	var parts []map[string]any
+	if t := strings.TrimSpace(text); t != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": t})
+	}
+	for _, img := range images {
+		mime := strings.TrimSpace(img.MIME)
+		if mime == "" {
+			mime = "image/png"
+		}
+		b64 := base64.StdEncoding.EncodeToString(img.Data)
+		parts = append(parts, map[string]any{
+			"type": "image_url",
+			"image_url": map[string]string{
+				"url": "data:" + mime + ";base64," + b64,
+			},
+		})
+	}
+	return parts
+}
+
+func coreMessageToOAIRequest(m core.Message) (oaiReqMessage, error) {
+	msg := oaiReqMessage{
 		Role:       string(m.Role),
 		ToolCallID: m.ToolCallID,
 		Name:       m.Name,
-	}
-
-	// Assistant messages with only tool calls have null content in the OpenAI API.
-	if len(m.ToolCalls) == 0 || m.Content != "" {
-		msg.Content = &oaiContent{text: m.Content}
 	}
 
 	if len(m.ToolCalls) > 0 {
@@ -482,7 +521,26 @@ func coreMessageToOAI(m core.Message) oaiMessage {
 		}
 	}
 
-	return msg
+	hasVision := m.Role == core.RoleUser && len(m.Images) > 0
+	if hasVision {
+		parts := buildVisionContentParts(m.Content, m.Images)
+		raw, err := json.Marshal(parts)
+		if err != nil {
+			return oaiReqMessage{}, fmt.Errorf("llamacpp: marshal vision content: %w", err)
+		}
+		msg.Content = raw
+		return msg, nil
+	}
+
+	// Assistant messages with only tool calls omit content in the OpenAI API.
+	if len(m.ToolCalls) == 0 || m.Content != "" {
+		raw, err := json.Marshal(m.Content)
+		if err != nil {
+			return oaiReqMessage{}, fmt.Errorf("llamacpp: marshal message content: %w", err)
+		}
+		msg.Content = raw
+	}
+	return msg, nil
 }
 
 func oaiMessageToResponse(msg oaiMessage, inputTokens, outputTokens int) *core.Response {

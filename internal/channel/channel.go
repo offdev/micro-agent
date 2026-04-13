@@ -8,6 +8,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"offdev/micro-agent-go/internal/core"
 )
 
 // StreamChunk is a single chunk of streamed output, optionally marked as thinking.
@@ -39,14 +41,17 @@ type Channel interface {
 	Close() error
 }
 
-// Attachment is text extracted from a user document (e.g. .txt, .pdf) for model context.
+// Attachment is optional user file data for the model: extracted document text and/or
+// raw image bytes for vision models.
 type Attachment struct {
 	// Filename is the original basename when known.
 	Filename string
 	// MIME is the reported content type when known (may be empty).
 	MIME string
-	// Text is UTF-8 plain text extracted for the model.
+	// Text is UTF-8 plain text extracted for documents; empty when only Image is set.
 	Text string
+	// Image is raw raster image bytes (JPEG/PNG/GIF/WebP). When non-empty, Text is usually empty.
+	Image []byte
 }
 
 // InboundMessage is a message received from a channel.
@@ -58,11 +63,13 @@ type InboundMessage struct {
 	// Content is the text body of the message.
 	Content string
 
-	// Attachments are optional extracted document texts (see Attachment).
+	// Attachments are optional document text and/or image bytes (see Attachment).
 	Attachments []Attachment
 }
 
-// UserTextForModel combines Content and Attachments into one user message body for the LLM.
+// UserTextForModel combines Content and Attachments into one user message body for the LLM
+// (session transcript and text side of multimodal turns). Image attachments add a header line
+// only; pixel data is sent separately via UserCoreMessage.Images.
 func UserTextForModel(m *InboundMessage) string {
 	if m == nil {
 		return ""
@@ -72,21 +79,74 @@ func UserTextForModel(m *InboundMessage) string {
 		b.WriteString(c)
 	}
 	for _, a := range m.Attachments {
-		body := strings.TrimSpace(a.Text)
-		if body == "" {
-			continue
+		if len(a.Image) > 0 {
+			if b.Len() > 0 {
+				b.WriteString("\n\n")
+			}
+			name := strings.TrimSpace(a.Filename)
+			if name == "" {
+				name = "image"
+			}
+			fmt.Fprintf(&b, "### Attached image: %s", name)
+			if mt := strings.TrimSpace(a.MIME); mt != "" {
+				fmt.Fprintf(&b, " (%s)", mt)
+			}
 		}
-		if b.Len() > 0 {
+		if body := strings.TrimSpace(a.Text); body != "" {
+			if b.Len() > 0 {
+				b.WriteString("\n\n")
+			}
+			fname := strings.TrimSpace(a.Filename)
+			if fname == "" {
+				fname = "attachment"
+			}
+			fmt.Fprintf(&b, "### Attached file: %s", fname)
+			if mt := strings.TrimSpace(a.MIME); mt != "" {
+				fmt.Fprintf(&b, " (%s)", mt)
+			}
 			b.WriteString("\n\n")
+			b.WriteString(body)
 		}
-		fmt.Fprintf(&b, "### Attached file: %s", strings.TrimSpace(a.Filename))
-		if mt := strings.TrimSpace(a.MIME); mt != "" {
-			fmt.Fprintf(&b, " (%s)", mt)
-		}
-		b.WriteString("\n\n")
-		b.WriteString(body)
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// InboundHasUserInput reports whether the inbound turn carries text, document text, or images.
+func InboundHasUserInput(m *InboundMessage) bool {
+	if m == nil {
+		return false
+	}
+	if strings.TrimSpace(m.Content) != "" {
+		return true
+	}
+	for _, a := range m.Attachments {
+		if len(a.Image) > 0 || strings.TrimSpace(a.Text) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// UserCoreMessage builds the core user message for this inbound turn (transcript text + vision images).
+func UserCoreMessage(m *InboundMessage) core.Message {
+	msg := core.Message{
+		Role:    core.RoleUser,
+		Content: UserTextForModel(m),
+	}
+	for _, a := range m.Attachments {
+		if len(a.Image) == 0 {
+			continue
+		}
+		mime := strings.TrimSpace(a.MIME)
+		if mime == "" {
+			mime = "image/png"
+		}
+		msg.Images = append(msg.Images, core.MessageImage{
+			MIME: mime,
+			Data: append([]byte(nil), a.Image...),
+		})
+	}
+	return msg
 }
 
 // OutboundMessage is a message to be delivered to a channel recipient.

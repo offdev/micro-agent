@@ -323,15 +323,11 @@ func decodeJSONChat(r *stdhttp.Request) (*parsedChat, error) {
 		if err != nil {
 			return nil, fmt.Errorf("attachment %q: invalid base64: %w", fn, err)
 		}
-		txt, err := attachments.ExtractText(fn, a.MIME, data)
+		att, err := attachmentFromBytes(fn, a.MIME, data)
 		if err != nil {
 			return nil, fmt.Errorf("attachment %q: %w", fn, err)
 		}
-		out.Attachments = append(out.Attachments, channel.Attachment{
-			Filename: filepath.Base(fn),
-			MIME:     a.MIME,
-			Text:     txt,
-		})
+		out.Attachments = append(out.Attachments, att)
 	}
 	return out, nil
 }
@@ -370,17 +366,35 @@ func decodeMultipartChat(r *stdhttp.Request) (*parsedChat, error) {
 			fn = "upload"
 		}
 		mime := fh.Header.Get(headerContentType)
-		txt, err := attachments.ExtractText(fn, mime, data)
+		att, err := attachmentFromBytes(fn, mime, data)
 		if err != nil {
 			return nil, fmt.Errorf("file %q: %w", fn, err)
 		}
-		out.Attachments = append(out.Attachments, channel.Attachment{
-			Filename: filepath.Base(fn),
-			MIME:     mime,
-			Text:     txt,
-		})
+		out.Attachments = append(out.Attachments, att)
 	}
 	return out, nil
+}
+
+func attachmentFromBytes(filename, mime string, data []byte) (channel.Attachment, error) {
+	if len(data) == 0 {
+		return channel.Attachment{}, fmt.Errorf("empty file")
+	}
+	if im := attachments.ImageMIME(filename, mime, data); im != "" {
+		return channel.Attachment{
+			Filename: filepath.Base(filename),
+			MIME:     im,
+			Image:    data,
+		}, nil
+	}
+	txt, err := attachments.ExtractText(filename, mime, data)
+	if err != nil {
+		return channel.Attachment{}, err
+	}
+	return channel.Attachment{
+		Filename: filepath.Base(filename),
+		MIME:     mime,
+		Text:     txt,
+	}, nil
 }
 
 func setSSEHeaders(w stdhttp.ResponseWriter) {

@@ -14,6 +14,9 @@ func estimateTokens(msgs []core.Message) int {
 	n := 0
 	for i := range msgs {
 		n += len(msgs[i].Content) / 4
+		for _, im := range msgs[i].Images {
+			n += len(im.Data) / 512
+		}
 	}
 	return n
 }

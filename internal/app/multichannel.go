@@ -102,7 +102,7 @@ func runReceiver(
 			}
 			return
 		}
-		if channel.UserTextForModel(msg) == "" {
+		if !channel.InboundHasUserInput(msg) {
 			continue
 		}
 		key := router.Key(ch.ID(), opts.getSessionKey(msg))
@@ -132,7 +132,7 @@ func processMessage(
 		})
 	}
 
-	conv.Append(core.Message{Role: core.RoleUser, Content: channel.UserTextForModel(env.msg)})
+	conv.Append(channel.UserCoreMessage(env.msg))
 
 	var streamConsumer core.StreamConsumer
 	if env.ch.ID() == channelIDTelegram {

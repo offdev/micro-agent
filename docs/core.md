@@ -20,12 +20,18 @@ the shared data types exchanged across packages.
 ```go
 type Role string // "system" | "user" | "assistant" | "tool"
 
+type MessageImage struct {
+    MIME string
+    Data []byte
+}
+
 type Message struct {
     Role       Role
     Content    string
-    ToolCalls  []ToolCall  // set on assistant messages
-    ToolCallID string      // set on tool-result messages
-    Name       string      // tool name for tool-result messages
+    Images     []MessageImage // optional vision input on user messages (in-memory session only)
+    ToolCalls  []ToolCall     // set on assistant messages
+    ToolCallID string         // set on tool-result messages
+    Name       string         // tool name for tool-result messages
 }
 
 type Conversation struct {

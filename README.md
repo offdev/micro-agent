@@ -80,7 +80,7 @@ From the repository root after `go build`:
 - Long lines and long tokens wrap cleanly; horizontal scrolling is disabled.
 - Input controls: `Enter` sends the message, `Shift+Enter` inserts a newline.
 - Response whitespace is preserved (including leading spaces in streamed deltas).
-- **Attachments** — “Attach documents” sends **multipart** `POST /api/chat` with `session_id`, `message`, and repeated `file` parts (plain text, PDF, and other text-like types supported server-side; see `docs/channel.md`). With no files selected, the UI uses JSON as before.
+- **Attachments** — “Attach documents” sends **multipart** `POST /api/chat` with `session_id`, `message`, and repeated `file` parts (plain text, PDF, images for vision, and other types per `docs/channel.md`). With no files selected, the UI uses JSON as before.
 - If the HTTP channel is protected with `HTTP_CHANNEL_TOKEN`, set **`localStorage.ua_http_token`** in the browser devtools (or equivalent) so requests include **`X-UA-Token`**.
 
 ### CLI attachments

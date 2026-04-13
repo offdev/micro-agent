@@ -9,7 +9,8 @@
 
 `llamacpp.Provider` implements `core.LLMProvider` by speaking to a running `llama-server`
 process over HTTP. It uses the OpenAI-compatible REST API exposed by llama-server. No CGo,
-no embedding of llama.cpp, no API key required.
+no embedding of llama.cpp, no API key required. User messages with `core.Message.Images` are
+sent as multimodal `content`: a JSON array of `text` and `image_url` parts (data URLs with base64).
 
 Default target in examples: `llama-server` on `http://localhost:8080` (override with config / `LLAMA_URL`).
 

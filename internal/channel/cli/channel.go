@@ -132,6 +132,10 @@ func (c *Channel) Receive(ctx context.Context) (*channel.InboundMessage, error) 
 				continue
 			}
 			name := filepath.Base(p)
+			if im := attachments.ImageMIME(name, "", data); im != "" {
+				atts = append(atts, channel.Attachment{Filename: name, MIME: im, Image: data})
+				continue
+			}
 			txt, err := attachments.ExtractText(name, "", data)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "%s: %v\n", p, err)
@@ -139,7 +143,7 @@ func (c *Channel) Receive(ctx context.Context) (*channel.InboundMessage, error) 
 			}
 			atts = append(atts, channel.Attachment{Filename: name, Text: txt})
 		}
-		if channel.UserTextForModel(&channel.InboundMessage{Content: content, Attachments: atts}) == "" {
+		if !channel.InboundHasUserInput(&channel.InboundMessage{Content: content, Attachments: atts}) {
 			continue
 		}
 		return &channel.InboundMessage{SessionID: sessionID, Content: content, Attachments: atts}, nil

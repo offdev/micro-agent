@@ -21,6 +21,10 @@ type Message struct {
 	// Content is the text body. Empty for assistant messages that contain only tool calls.
 	Content string
 
+	// Images is optional vision input (typically RoleUser). Serialized to the provider as
+	// image_url parts alongside Content as text; kept only in the in-memory session.
+	Images []MessageImage
+
 	// ToolCalls is set when Role == RoleAssistant and the model requested tool executions.
 	ToolCalls []ToolCall
 
@@ -29,6 +33,13 @@ type Message struct {
 
 	// Name is the tool name for tool-result messages. Set when Role == RoleTool.
 	Name string
+}
+
+// MessageImage holds raw raster image bytes for vision-capable chat completions
+// (OpenAI-style multimodal content with image_url parts).
+type MessageImage struct {
+	MIME string
+	Data []byte
 }
 
 // ToolCall is a single tool invocation requested by the model.

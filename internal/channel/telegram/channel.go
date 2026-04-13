@@ -54,11 +54,17 @@ type tgDocument struct {
 	MimeType string `json:"mime_type"`
 }
 
+// tgPhotoSize is one variant in message.photo (largest last).
+type tgPhotoSize struct {
+	FileID string `json:"file_id"`
+}
+
 type message struct {
-	Chat     chat        `json:"chat"`
-	Text     string      `json:"text"`
-	Caption  string      `json:"caption"`
-	Document *tgDocument `json:"document"`
+	Chat     chat          `json:"chat"`
+	Text     string        `json:"text"`
+	Caption  string        `json:"caption"`
+	Document *tgDocument   `json:"document"`
+	Photo    []tgPhotoSize `json:"photo"`
 }
 
 type chat struct {
@@ -318,18 +324,41 @@ func (c *Channel) poll(ctx context.Context) {
 				if fname == "" {
 					fname = "document"
 				}
-				extracted, err := attachments.ExtractText(fname, doc.MimeType, data)
+				if im := attachments.ImageMIME(fname, doc.MimeType, data); im != "" {
+					atts = append(atts, channel.Attachment{Filename: fname, MIME: im, Image: data})
+				} else {
+					extracted, err := attachments.ExtractText(fname, doc.MimeType, data)
+					if err != nil {
+						select {
+						case c.msgs <- &channel.InboundMessage{
+							SessionID: strconv.FormatInt(upd.Message.Chat.ID, 10),
+							Content:   fmt.Sprintf("Could not read attached document %q: %v", fname, err),
+						}:
+						default:
+						}
+						continue
+					}
+					atts = append(atts, channel.Attachment{Filename: fname, MIME: doc.MimeType, Text: extracted})
+				}
+			}
+			if photos := upd.Message.Photo; len(photos) > 0 {
+				ph := photos[len(photos)-1]
+				data, err := c.fetchDocument(ctx, ph.FileID)
 				if err != nil {
 					select {
 					case c.msgs <- &channel.InboundMessage{
 						SessionID: strconv.FormatInt(upd.Message.Chat.ID, 10),
-						Content:   fmt.Sprintf("Could not read attached document %q: %v", fname, err),
+						Content:   "Could not download the photo: " + err.Error(),
 					}:
 					default:
 					}
 					continue
 				}
-				atts = append(atts, channel.Attachment{Filename: fname, MIME: doc.MimeType, Text: extracted})
+				mime := attachments.ImageMIME("photo.jpg", "image/jpeg", data)
+				if mime == "" {
+					mime = "image/jpeg"
+				}
+				atts = append(atts, channel.Attachment{Filename: "photo.jpg", MIME: mime, Image: data})
 			}
 
 			in := &channel.InboundMessage{
@@ -337,7 +366,7 @@ func (c *Channel) poll(ctx context.Context) {
 				Content:     content,
 				Attachments: atts,
 			}
-			if channel.UserTextForModel(in) == "" {
+			if !channel.InboundHasUserInput(in) {
 				continue
 			}
 			select {

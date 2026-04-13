@@ -40,7 +40,8 @@ type Channel interface {
 type Attachment struct {
     Filename string // original basename when known
     MIME     string // reported content type when known (may be empty)
-    Text     string // UTF-8 text extracted for the model
+    Text     string // UTF-8 text extracted for documents; empty when only Image is set
+    Image    []byte // raw JPEG/PNG/GIF/WebP for vision models (optional)
 }
 
 type InboundMessage struct {
@@ -56,19 +57,21 @@ type OutboundMessage struct {
 }
 ```
 
-**`UserTextForModel(m *InboundMessage)`** (same package) builds the single user string stored in session history and sent to the LLM: non-empty `Content` first, then each attachment as a block `### Attached file: <name> (<mime>)\n\n<text>`. Empty attachment bodies are omitted.
+**`UserTextForModel(m *InboundMessage)`** builds the text transcript for the user turn: non-empty `Content` first, then each image attachment as `### Attached image: <name> (<mime>)`, then each document as `### Attached file: <name> (<mime>)\n\n<text>`. Empty document bodies are omitted.
+
+**`InboundHasUserInput(m)`** is true when `Content`, any attachment `Text`, or any attachment `Image` is non-empty. The multi-channel loop in `internal/app` skips a turn only when this is false (so image-only turns are accepted).
+
+**`UserCoreMessage(m)`** returns a `core.Message` with `RoleUser`, `Content` from `UserTextForModel`, and `Images` populated from attachment `Image` bytes for the LLM provider (OpenAI-style multimodal `content` with `image_url` data URLs).
 
 ---
 
-## Document attachments
+## Document and image attachments
 
-Channels may supply **document attachments** (text extracted from files such as `.txt`, `.pdf`, and common source/markup extensions). Extraction lives in `internal/attachments` (`ExtractText`): PDF via `github.com/ledongthuc/pdf`, declared text MIME types and extensions, plus a strict printable-UTF-8 heuristic for local paths. Raw input is capped at **10 MiB** per file (`attachments.MaxDocumentBytes`).
+Channels may supply **document attachments** (text extracted from files such as `.txt`, `.pdf`, and common source/markup extensions) and/or **image attachments** (raw raster bytes for vision). Extraction lives in `internal/attachments` (`ExtractText` for text; `ImageMIME` for JPEG/PNG/GIF/WebP sniffing and `image/*` hints). Raw input is capped at **10 MiB** per file (`attachments.MaxDocumentBytes`).
 
-The multi-channel loop in `internal/app` ignores an inbound turn only when **`UserTextForModel(msg)`** is empty, so a turn may be attachments-only.
+**CLI** — Queue paths with **`/attach <path>`** (quote paths that contain spaces). The next non-command line sends that text together with all successfully loaded pending attachments; failures are printed to **stderr** and skipped. Pending paths are cleared after that send. Image files are sent as vision input (not OCR).
 
-**CLI** — Queue paths with **`/attach <path>`** (quote paths that contain spaces). The next non-command line sends that text together with all successfully loaded pending attachments; failures are printed to **stderr** and skipped. Pending paths are cleared after that send.
-
-**Telegram** — Inbound **`message.document`** is resolved with **`getFile`**, downloaded from `https://api.telegram.org/file/bot<token>/…`, then passed through **`ExtractText`**. Optional **`caption`** (and **`text`**, if present) are merged into **`Content`**. This uses the same Bot API **document** object family as when sending with **`InputMediaDocument`**. If download or extraction fails, a normal user message with an error explanation is enqueued instead of dropping the update.
+**Telegram** — Inbound **`message.photo`** uses the largest **`PhotoSize`**, **`getFile`**, and download; images are attached as vision bytes (same underlying file object flow as **`InputMediaPhoto`** when sending photos). Inbound **`message.document`**: if the payload is a supported image, it is treated as vision; otherwise it is passed through **`ExtractText`**. Optional **`caption`** (and **`text`**, if present) are merged into **`Content`**. If download or extraction fails, a normal user message with an error explanation is enqueued instead of dropping the update.
 
 **HTTP** — **`POST /api/chat`** accepts either JSON or **`multipart/form-data`**:
 

@@ -66,6 +66,24 @@ func TestDecodeChatRequest_JSON_attachmentOnly(t *testing.T) {
 	}
 }
 
+func TestDecodeChatRequest_JSON_imageAttachment(t *testing.T) {
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0}
+	b64 := base64.StdEncoding.EncodeToString(png)
+	body := `{"session_id":"abc","message":"what is this","attachments":[{"filename":"x.png","mime_type":"image/png","data":"` + b64 + `"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(body))
+	req.Header.Set(headerContentType, contentTypeJSON)
+	got, err := decodeChatRequest(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Attachments) != 1 || len(got.Attachments[0].Image) == 0 {
+		t.Fatalf("attachments = %+v", got.Attachments)
+	}
+	if got.Attachments[0].MIME != "image/png" {
+		t.Fatalf("mime = %q", got.Attachments[0].MIME)
+	}
+}
+
 func TestDecodeChatRequest_multipart(t *testing.T) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
